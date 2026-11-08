@@ -32,20 +32,50 @@ LOG_PARAMS = [
     "xi",
 ]
 
+TRADING_DAYS = 252
+STEPS_PER_DAY = 4
+STEPS_PER_YEAR = TRADING_DAYS * STEPS_PER_DAY
+RESIDUAL_DECAY = 0.45
 
-#Writing options as a dataclass for reusability
+
+# ======================================================================
+# defining the maturity grid
+# ======================================================================
+MATURITIES = np.array([
+    0.05,
+    0.10,
+    0.25,
+    0.50,
+    1.00,
+    2.00,
+], dtype=float)
+
+
+Z_GRID = np.array([
+    -2.0,
+    -1.25,
+    -0.5,
+     0.0,
+     0.5,
+     1.25,
+     2.0,
+], dtype=float)
+
+
+
+#Writing options as a dataclass for reusability <-> currently unused
 # Prior container
-@dataclass(frozen=True)
-class ParameterPrior:
-    mu: float
-    sigma: float
-    lower: float
-    upper: float
-    transform: str
-
+#dataclass(frozen=True)
+#lass MarketConfig:
+#   n_assets: int
+#   horizon: float          # years
+#   steps_per_year: int = STEPS_PER_YEAR
+#   S_0: float = 1.0
+#   r: float = 0.0
+#   residual_decay: float = RESIDUAL_DECAY
+#
 
 #Functions
-
 # ======================================================================
 # prior specification
 # ======================================================================
@@ -130,15 +160,17 @@ def make_prior_spec(
                 "upper": 0.50,
             }
     """
+
+    names = list(ranges)
     
     #replacing the loop with vectorisation since nothing changes
     #the view is (1,5) matrix [True, True, True, True, False]
-    log_bool_mask = np.array([name in log_params for name in PARAM_NAMES])
+    log_bool_mask = np.array([name in log_params for name in names])
 
     #making the bounds into array
     #(5,2) : 
     bounds = np.array(
-        [ranges[name] for name in PARAM_NAMES],
+        [ranges[name] for name in names],
         dtype=float,
     )
     #Applying bool mask to select which params should be log transformed
@@ -152,7 +184,7 @@ def make_prior_spec(
     sigma = (hi - lo) / 2
 
     norm_params = np.empty(
-        (len(PARAM_NAMES), 2),
+        (len(names), 2),
         dtype = np.float64
     ) 
     
@@ -163,40 +195,16 @@ def make_prior_spec(
     return transformed_bounds, norm_params
 
 
-PRIOR_SPEC = make_prior_spec()
-
-
-# ======================================================================
-# defining the maturity grid
-# ======================================================================
-MATURITIES = np.array([
-    0.05,
-    0.10,
-    0.25,
-    0.50,
-    1.00,
-    2.00,
-], dtype=float)
-
-
-Z_GRID = np.array([
-    -2.0,
-    -1.25,
-    -0.5,
-     0.0,
-     0.5,
-     1.25,
-     2.0,
-], dtype=float)
-
-
 def make_strike_grid(
     maturities: np.ndarray,
     z_grid: np.ndarray,
-    norm_params: np.ndarray = PRIOR_SPEC[1],
+    norm_params: np.ndarray | None = None,
     S_0: np.float64 = np.float64(1.0),
     drift: np.float64 = np.float64(0.0),
 )-> None:    #np.ndarray:
+    if norm_params is None:
+        norm_params = make_prior_spec()[1]
+
 
     v0_centre = np.exp(norm_params[0,0])
     sigma_ref = np.sqrt(v0_centre)
@@ -217,59 +225,47 @@ def make_strike_grid(
 # Euler-Maruyama time grid
 # ======================================================================
 def make_euler_grid(
-    maturities: np.ndarray,
-    steps_per_year: int = 2000,
-) -> tuple[np.ndarray, float, np.ndarray]:
+    horizon: float,
+    steps_per_year: int = STEPS_PER_YEAR,
+) -> tuple[np.ndarray, float]:
     """
     Construct the Euler-Maruyama time grid.
 
     Returns
     -------
     time_grid:
-        Full Euler grid from 0 to the largest maturity.
+        Times from 0 to the horizon, shape (n_steps + 1,).
 
     dt:
-        Euler time-step size.
-
-    maturity_indices:
-        Indices of the requested maturities on the Euler grid.
+        Euler time-step size in years.
     """
-    
-    T_max = float(
-        np.max(maturities)
-    )
 
     dt = 1.0 / steps_per_year
 
-    n_steps = int(
-        round(T_max * steps_per_year)
-    )
+    n_steps_float = horizon * steps_per_year
+    n_steps = int(round(n_steps_float))
+    if abs(n_steps_float - n_steps) > 1e-8:
+        raise ValueError("horizon is not a whole number of steps")
 
     time_grid = (
         np.arange(n_steps + 1) * dt
     )
 
-    maturity_indices = np.rint(
-        maturities / dt
-    ).astype(int)
-
     return (
         time_grid,
         dt,
-        maturity_indices,
     )
 
 
 # ======================================================================
 # Generate correlated Brownian increments
 # ======================================================================
-RNG = np.random.default_rng(seed=42)
 
 def correlated_increments(
     n_paths: int,
     dt: float,
     rho: np.ndarray,
-    rng: np.random.Generator = RNG,
+    rng: np.random.Generator,
 ) -> tuple[np.ndarray, np.ndarray]:
     """
     Generate correlated Brownian increments for one time step.
@@ -282,10 +278,8 @@ def correlated_increments(
     n_paths : int
         Number of paths simulated simultaneously. Must be positive.
 
-    sqrt_dt : float
-        Square root of the time-step length: sqrt(dt).
-        Scales standard normal draws into Brownian increments.
-        Must be positive.
+    dt : float
+        Time-step length in years. Must be positive
 
     rho : float
         Correlation between the price and variance increments.
@@ -312,11 +306,11 @@ def correlated_increments(
     The stated moments and correlation describe the distribution.
     A finite sample will only approximate them.
     """
-    z = rng.standard_normal((n_paths, 2))
+    z = rng.standard_normal((n_paths, 2))   #n x 2
 
     sqrt_dt = np.sqrt(dt)
     
-    dW_S = sqrt_dt * z[:, 0]
+    dW_S = sqrt_dt * z[:, 0]    #n x 1
 
     #make sure that rho is between -1 and 1.
     if not np.all((rho >= -1.0) & (rho <= 1.0)):
@@ -325,7 +319,7 @@ def correlated_increments(
     dW_v = sqrt_dt * (
         rho * z[:, 0]
         + np.sqrt(1.0 - rho ** 2) * z[:, 1]
-    )
+    )                           # n x 1
 
     return dW_S, dW_v
 
@@ -402,5 +396,162 @@ def und_and_var_step(
 
     return x_next, v_next
 
-if __name__ == "__main__":
+
+def sample_parameters(
+    n_samples: int,
+    rng: np.random.Generator,
+    ranges: dict[str, tuple[float, float]] = PARAM_RANGES,
+) -> np.ndarray:
+    """
+    Draw independent Heston parameter vectors from the truncated prior.
+
+    Returns
+    -------
+    parameters : np.ndarray
+        Shape (n_samples, 5), columns v_0, kappa, theta, xi, rho,
+        in physical units. Each row stays fixed along its simulated path.
+    """
+    if n_samples < 1:
+        raise ValueError("n_samples must be a positive integer.")
+
+    _, norm_params = make_prior_spec(ranges)
+    names = list(ranges)
+    log_mask = np.array([name in LOG_PARAMS for name in names])
+
+    # Truncated normal at +/- 1 sigma via rejection, not clipping:
+    # clipping would pile artificial mass on the bounds.
+    z = rng.standard_normal((n_samples, len(names)))
+    rejected = np.abs(z) > 1.0
+    while np.any(rejected):
+        z[rejected] = rng.standard_normal(np.count_nonzero(rejected))
+        rejected = np.abs(z) > 1.0
+
+    phi = norm_params[:, 0] + norm_params[:, 1] * z
+    parameters = phi.copy()
+    parameters[:, log_mask] = np.exp(parameters[:, log_mask])
+
+    return parameters
+
+
+def euler_maruyama_sim(
+    parameters: np.ndarray,
+    time_grid: np.ndarray, 
+    rng: np.random.Generator, 
+    S_0: float  = 1.0, 
+    drift: float  = 0.0,
+) -> tuple[np.ndarray, np.ndarray]:
+    # --------------------------------------------------------------
+    # Validate assumptions prior to the run
+    # --------------------------------------------------------------
+    if parameters.ndim != 2 or parameters.shape[1] != 5 or parameters.shape[0] == 0:
+        raise ValueError("parameters must have shape (n_paths, 5).")
+    if not np.all(np.isfinite(parameters)):
+        raise ValueError("parameters must be finite.")
+    if np.any(parameters[:, :4] < 0):
+        raise ValueError("v_0, kappa, theta, xi must be non-negative.")
+    if np.any(np.abs(parameters[:, 4]) > 1):
+        raise ValueError("rho must be in [-1, 1].")
+
+    if time_grid.ndim != 1 or len(time_grid) < 2 or time_grid[0] != 0:
+        raise ValueError("time_grid must start at 0 with at least 2 points.")
+    steps = np.diff(time_grid)
+    if np.any(steps <= 0) or not np.allclose(steps, steps[0]):
+        raise ValueError("time_grid must have uniform positive steps.")
+
+    # --------------------------------------------------------------
+    # Validate assumptions prior to the run
+    # --------------------------------------------------------------
+    n_paths = parameters.shape[0]
+    v_0, kappa, theta, xi, rho = parameters.T
+
+    x = np.full(n_paths, np.log(S_0))
+    v = v_0.copy()
+
+    # --------------------------------------------------------------
+    # Storage: full paths
+    # --------------------------------------------------------------
+    n_times = len(time_grid)
+    prices = np.empty((n_paths, n_times))
+    variances = np.empty((n_paths, n_times))
+    prices[:, 0] = S_0
+    variances[:, 0] = v_0
     
+    # --------------------------------------------------------------
+    # Euler-Maruyama simulation
+    # --------------------------------------------------------------
+    dt = steps[0]
+    for step in range(1, n_times):
+        dW_S, dW_v = correlated_increments(n_paths, dt, rho, rng)
+        x, v = und_and_var_step(x, v, kappa, theta, xi, drift, dt, dW_S, dW_v)
+        prices[:, step] = np.exp(x)
+        variances[:, step] = np.maximum(v, 0.0)
+
+
+
+
+    if (
+        not np.all(np.isfinite(prices))
+        or np.any(prices <= 0)
+        or not np.all(np.isfinite(variances))
+    ):
+        raise FloatingPointError(
+            "Simulation produced invalid prices or variances; check parameters."
+        )
+
+    return prices, variances
+
+
+
+
+
+if __name__ == "__main__":
+    # ------------------------------------------------------------------
+    # Smoke test and usage guide for this module.
+    #
+    # This is the call sequence another script should follow to go from
+    # "nothing" to a batch of simulated single-asset Heston paths:
+    #
+    #   1. Own one np.random.Generator per run and thread it through
+    #      every call below. Do not create a generator inside a loop,
+    #      and do not rely on a module-level default: this module has
+    #      none, by design, so results are reproducible from one seed.
+    #   2. make_euler_grid(horizon, steps_per_year) builds the time axis.
+    #      horizon must be a whole number of steps at that resolution;
+    #      it raises ValueError otherwise rather than silently rounding.
+    #   3. sample_parameters(n_samples, rng) draws one Heston parameter
+    #      vector (v_0, kappa, theta, xi, rho) per sample from the
+    #      truncated prior in PARAM_RANGES. One row = one independent
+    #      economy; it stays fixed for that economy's whole path.
+    #   4. euler_maruyama_sim(parameters, time_grid, rng, S_0, drift)
+    #      advances every sample's (S_t, v_t) together, one path each,
+    #      and returns the FULL history, not just maturity slices.
+    #
+    # Nothing here prices options. Pricing reads S_t, v_t off these
+    # paths and is a separate module (Step 2 of the plan).
+    # ------------------------------------------------------------------
+
+    rng = np.random.default_rng(seed=42)
+
+    n_samples = 4
+    horizon = 0.25          # years; must align with steps_per_year below
+    steps_per_year = 252    # => 63 steps over this horizon
+
+    time_grid, dt = make_euler_grid(horizon, steps_per_year)
+    parameters = sample_parameters(n_samples, rng)
+    prices, variances = euler_maruyama_sim(parameters, time_grid, rng)
+
+    print("PARAM_NAMES:", PARAM_NAMES)
+    print("sampled parameters, shape", parameters.shape)
+    print(parameters)
+
+    print("\ntime_grid: 0 to", time_grid[-1], "years, dt =", dt)
+    print("prices shape:", prices.shape, " variances shape:", variances.shape)
+
+    # Sanity checks a reader can verify against Heston theory:
+    #  - mean(S_T) should sit near S_0 for zero drift (martingale check).
+    #  - for small horizon this won't be exact; it should not be wildly
+    #    off, and should not be negative, NaN, or exploding.
+    S_T = prices[:, -1]
+    print("\nS_T across samples:", S_T)
+    print("mean(S_T):", S_T.mean(), " (zero drift => should sit near S_0=1.0)")
+    print("mean(v_T):", variances[:, -1].mean(), " (compare to each row's theta)")

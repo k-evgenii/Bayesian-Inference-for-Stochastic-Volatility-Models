@@ -1,0 +1,117 @@
+\documentclass[11pt]{article}
+
+\usepackage[a4paper,margin=1in]{geometry}
+\usepackage{amsmath,amssymb,mathtools}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+
+\newcommand{\dd}{\,\mathrm{d}}
+\newcommand{\Normal}{\mathcal{N}}
+
+\title{Asset Model and Conditional Flow Matching}
+\author{}
+\date{}
+
+\begin{document}
+
+\maketitle
+
+\section{Asset model}
+
+For each asset $m$, assume
+\begin{equation}
+    \dd S_m(t)
+    = rS_m(t)\dd t
+    + \sigma_m S_m(t)\dd W_m(t).
+\end{equation}
+
+\section{Observed path and likelihood}
+
+The observed path data are
+\begin{equation}
+    \left\{
+        \widehat S_m(t_i)
+        : i\in\{1,\ldots,n\}
+    \right\}.
+\end{equation}
+
+% TODO: Confirm whether the indices begin at 0 or 1.
+Assuming independent additive Gaussian observation noise with variance
+$\sigma_{\mathrm{noise}}^2$, the log-likelihood is, up to an additive
+constant,
+\begin{equation}
+    \log \pi(\widehat S\mid\theta)
+    =-
+    \sum_{m=0}^{d}\sum_{i=0}^{n}
+    \frac{
+        \left(S_m(t_i)-\widehat S_m(t_i)\right)^2
+    }{
+        2\sigma_{\mathrm{noise}}^2
+    }.
+\end{equation}
+
+If $\pi'(\theta)$ denotes the prior, then
+\begin{equation}
+    \pi(\widehat S\mid\theta)\pi'(\theta)
+    = \pi(\widehat S,\theta)
+    \propto \pi(\theta\mid\widehat S).
+\end{equation}
+
+\section{Generating the training dataset}
+
+Sample
+\begin{equation}
+    \theta_j\sim\pi'(\theta),
+\end{equation}
+simulate the SDE, and add observation noise
+\begin{equation}
+    \varepsilon_{m,i}^{(j)}
+    \sim
+    \Normal\!\left(0,\sigma_{\mathrm{noise}}^2\right).
+\end{equation}
+The noisy simulated path is
+\begin{equation}
+    \widehat S_m^{(j)}(t_i)
+    = S_m(t_i;\theta_j)
+    + \varepsilon_{m,i}^{(j)}.
+\end{equation}
+
+% TODO: Confirm the precise notation for each training example.
+The training dataset is provisionally written as
+\begin{equation}
+    \mathcal D_{\mathrm{train}}
+    = \left\{
+        \left(\theta_j,\widehat S_{\theta_j}\right)
+      \right\}_{j=1}^{N}.
+\end{equation}
+
+% TODO: Add the bibliographic reference for the CFM paper.
+Use equation~(23) of the CFM paper as a reference.
+
+\section{Conditional flow-matching notation}
+
+% TODO: Confirm these initial and terminal values.
+\begin{align}
+    x_1^i &= \theta^i, \\
+    x_0^i &:= \sigma_{\mathrm{noise}}.
+\end{align}
+
+The noise scale $\sigma_{\mathrm{noise}}$ may be estimated by averaging the
+within-day variation over one year.
+
+% TODO: Replace this with the exact expression from equation (23).
+The neural-network expression inside the norm appears to be
+\begin{equation}
+    v_t^{\mathrm{NN}}
+    \left(
+        x_t(x^i),
+        \widehat S_{\theta^i},
+        t^i
+    \right).
+\end{equation}
+
+All of the above should be carried out conditionally on $\widehat S$.
+
+% TODO: Decide how to automate the simulations.
+
+\end{document}
