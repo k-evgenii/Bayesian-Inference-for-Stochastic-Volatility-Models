@@ -201,7 +201,7 @@ def make_strike_grid(
     norm_params: np.ndarray | None = None,
     S_0: np.float64 = np.float64(1.0),
     drift: np.float64 = np.float64(0.0),
-)-> None:    #np.ndarray:
+)-> np.ndarray:    
     if norm_params is None:
         norm_params = make_prior_spec()[1]
 

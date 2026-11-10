@@ -1,0 +1,101 @@
+"""Nested Monte Carlo pricing of the option surface, on the GPU (torch).
+
+Independent second labeller next to the Fourier pricer. For every observation
+date the variance v_t is the starting state; N risk-neutral Heston paths are
+simulated from it out to the longest maturity with the SAME full-truncation
+Euler step as the main simulator, and the spot is recorded at every maturity,
+so all contracts of a date share the same paths (common random numbers).
+
+Prices are normalised by the date's spot: simulate S_t = 1 and read C / S_t.
+Antithetic shocks (z, -z) halve the variance of the estimator; the reported
+standard error is computed over antithetic pairs, so it is honest.
+
+Notes
+-----
+* The time grid is piecewise uniform with one segment per maturity, so every
+  maturity lands exactly on a step whatever `steps_per_year` is.
+* Float32 on the GPU. CUDA must not be used from forked worker processes, so
+  `dataset.generate_dataset` runs this labeller in the main process.
+* Euler bias grows as the Feller ratio falls, so coarse `steps_per_year`
+  makes Monte Carlo and Fourier prices disagree there by construction.
+"""
+
+from __future__ import annotations
+
+import math
+
+import numpy as np
+import torch
+
+from methods.data_generation_underlying import MATURITIES
+
+
+def default_device() -> torch.device:
+    return torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+
+def make_generator(seed: int, device: torch.device) -> torch.Generator:
+    gen = torch.Generator(device=device)
+    gen.manual_seed(int(seed))
+    return gen
+
+
+@torch.no_grad()
+def mc_price_surface(
+    v_daily: np.ndarray,
+    params_row: np.ndarray,
+    ratio: np.ndarray,
+    r: float,
+    generator: torch.Generator,
+    n_paths: int = 2048,
+    steps_per_year: int = 252,
+    maturities: np.ndarray = MATURITIES,
+) -> tuple[np.ndarray, np.ndarray]:
+    """
+    Normalised call surface C / S_t by nested Monte Carlo, one sample.
+
+    v_daily : (n_obs,) variance at each observation date.
+    params_row : (5,) = v_0, kappa, theta, xi, rho (v_0 is not used: the
+        start state of each nested run is v_daily[t]).
+    ratio : (M, J) strikes K / S_t.
+    Returns (price, se), both float32 (n_obs, M, J). se is the Monte Carlo
+    standard error of each price.
+    """
+    if n_paths < 2 or n_paths % 2:
+        raise ValueError("n_paths must be an even integer >= 2 (antithetic pairs).")
+    device = generator.device
+    f32 = torch.float32
+    D, h = len(v_daily), n_paths // 2
+    _, kappa, theta, xi, rho = (float(z) for z in params_row)
+    rho_perp = math.sqrt(1.0 - rho * rho)
+
+    v = torch.as_tensor(np.asarray(v_daily), dtype=f32, device=device)[:, None].expand(D, n_paths).clone()
+    x = torch.zeros_like(v)                                    # ln(S / S_t)
+    ratio_t = torch.as_tensor(np.asarray(ratio), dtype=f32, device=device)
+    M, J = ratio_t.shape
+    price = torch.empty((D, M, J), dtype=f32, device=device)
+    se = torch.empty_like(price)
+
+    t_prev = 0.0
+    for m, T in enumerate(maturities):
+        length = float(T) - t_prev
+        n_steps = max(1, math.ceil(length * steps_per_year - 1e-9))
+        dt = length / n_steps
+        sqrt_dt = math.sqrt(dt)
+        for _ in range(n_steps):
+            z = torch.randn((D, h, 2), generator=generator, device=device, dtype=f32)
+            z = torch.cat((z, -z), dim=1)                      # antithetic pairs
+            v_pos = v.clamp_min(0.0)
+            sqrt_v = v_pos.sqrt()
+            dW_S = sqrt_dt * z[..., 0]
+            dW_v = sqrt_dt * (rho * z[..., 0] + rho_perp * z[..., 1])
+            x = x + (r - 0.5 * v_pos) * dt + sqrt_v * dW_S
+            v = v + kappa * (theta - v_pos) * dt + xi * sqrt_v * dW_v
+        payoff = (x.exp()[:, :, None] - ratio_t[m][None, None, :]).clamp_min(0.0)   # (D, N, J)
+        pair = 0.5 * (payoff[:, :h] + payoff[:, h:])
+        disc = math.exp(-r * float(T))
+        price[:, m] = disc * pair.mean(dim=1)
+        se[:, m] = disc * pair.std(dim=1) / math.sqrt(h)
+        t_prev = float(T)
+
+    return price.cpu().numpy(), se.cpu().numpy()
