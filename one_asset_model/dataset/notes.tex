@@ -1,240 +1,163 @@
-\documentclass{article}
+\documentclass[11pt]{article}
+
+\usepackage[margin=1in]{geometry}
 \usepackage{amsmath,amssymb,amsthm}
-\usepackage{hyperref}
+\usepackage[hidelinks]{hyperref}
 
 \newcommand{\E}{\mathbb{E}}
-\newcommand{\dd}{\mathrm{d}}
-
-\title{\texttt{one\_asset\_model/dataset}}
-\date{}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\N}{\mathcal{N}}
+\newcommand{\Id}{I}
+\newcommand{\vp}{v^{+}}
 
 \begin{document}
+
+\title{Synthetic Single-Asset Heston Data:\\
+Prior, Simulation, Strike Grid, Ground Truth and a Linear-Gaussian Test Problem}
+\date{}
 \maketitle
 
-\noindent
-This folder builds a synthetic one-asset Heston dataset. The pipeline is
-\[
-  \texttt{SimulationConfig} \;\longrightarrow\; \text{prior draws } \Theta
-  \;\longrightarrow\; \text{simulated } (S_t,v_t) \text{ paths},
-\]
-plus a strike grid $K_{m,j}$ that does not depend on the paths. Throughout, $S_t$ is
-the price, $v_t$ the variance, $(v_0,\kappa,\theta,\xi,\rho)$ the Heston parameters,
-and $\tau$ an option maturity. The code calls the risk-neutral drift $r-q$ ``\texttt{drift}'';
-it is written $r$ below, with $r=0$ by default (so $S$ is a martingale).
-Parameter arrays always have the column order $(v_0,\kappa,\theta,\xi,\rho)$ and carry
-an asset axis of size $A$. Only $A=1$ is supported.
+\section{Setting and notation}
 
-%----------------------------------------------------------------------
-\section{\texttt{\_\_init\_\_.py}}
-
-Package docstring only; there is no code and there are no re-exports. It lists the
-modules (\texttt{config}, \texttt{prior}, \texttt{simulation}, \texttt{strike\_grid},
-\texttt{main}) and states that submodules must be imported directly.
-
-%----------------------------------------------------------------------
-\section{\texttt{config.py}}
-
-Frozen dataclasses that hold every modelling assumption. A run is fully determined by a
-\texttt{SimulationConfig} (which includes the seed). The defaults reproduce
-\texttt{one\_asset\_model/legacy/data\_generation\_underlying.py}.
-
-\subsection*{\texttt{PriorConfig}}
-Settings of the truncated Gaussian prior (the maths is in Section~\ref{sec:prior}).
-\begin{itemize}
-  \item \texttt{names} $=(v_0,\kappa,\theta,\xi,\rho)$.
-  \item \texttt{ranges} (physical units $[\ell_i,u_i]$):
-        $v_0\in[0.05,0.50]$, $\kappa\in[0.05,5.00]$, $\theta\in[0.01,0.50]$,
-        $\xi\in[0.05,1.50]$, $\rho\in[-0.95,0.10]$.
-  \item \texttt{log\_params} $=(v_0,\kappa,\theta,\xi)$: parameters that live on a log scale.
-        $\rho$ lives on the identity scale.
-  \item \texttt{truncation} $=c=1.0$: cut-off in standard deviations.
-\end{itemize}
-\texttt{PriorConfig.\_\_post\_init\_\_} checks that \texttt{names} and \texttt{ranges}
-have equal length, that $\ell_i<u_i$ for all $i$, that \texttt{log\_params} is a subset
-of \texttt{names}, and that $c>0$.
-
-\subsection*{\texttt{TimeGridConfig}}
-The Euler grid is measured in whole trading days.
-\begin{itemize}
-  \item \texttt{horizon\_days} $=567$, \texttt{trading\_days\_per\_year} $=252$,
-        \texttt{steps\_per\_day} $=4$.
-  \item \texttt{steps\_per\_year} $=252\cdot 4=1008$, so $\Delta t = 1/1008$.
-  \item \texttt{n\_steps} $=567\cdot 4=2268$ (the grid has \texttt{n\_steps}$+1$ points).
-  \item \texttt{horizon} $=567/252=2.25$ years.
-\end{itemize}
-Numerical choice (from the comments): using integer days times integer sub-steps means the
-number of steps is exact, with no rounding. $567=9\cdot 63$ is chosen because $d/252$ has a
-finite decimal expansion only if $d$ is a multiple of 63. The horizon lies just beyond the
-longest option maturity (2 years). \texttt{\_\_post\_init\_\_} requires all three integers to be positive.
-
-\subsection*{\texttt{MarketConfig}}
-Initial price $S_0=1.0$ (prices are relative to spot) and drift $r=0.0$. Requires $S_0>0$.
-
-\subsection*{\texttt{OptionGridConfig}}
-Maturities $\tau\in\{0.05,0.10,0.25,0.50,1.00,2.00\}$ years and standardised-moneyness values
-$z\in\{-2,-1.25,-0.5,0,0.5,1.25,2\}$ ($z=0$ is at-the-money-forward). Requires
-all maturities to be positive.
-
-\subsection*{\texttt{SimulationConfig}}
-Top-level bundle: \texttt{seed} $=42$, \texttt{n\_paths} $=1000$, \texttt{n\_assets} $=1$,
-and the four sub-configs \texttt{prior}, \texttt{grid}, \texttt{market}, \texttt{options}.
-\texttt{\_\_post\_init\_\_} checks that the grid horizon is at least $\max\tau$, that
-\texttt{n\_paths} $\ge 1$, and that \texttt{n\_assets} $=1$
-(otherwise \texttt{NotImplementedError}: cross-asset correlation is not built yet).
-
-\texttt{SimulationConfig.to\_dict} returns \texttt{dataclasses.asdict}.
-\texttt{SimulationConfig.from\_dict} is its inverse: it rebuilds the nested dataclasses and
-turns lists (produced by a JSON round-trip) back into tuples, so that equality \texttt{==} holds.
-This lets any dataset be regenerated from its saved config.
-
-%----------------------------------------------------------------------
-\section{\texttt{prior.py}}
-\label{sec:prior}
-
-Truncated Gaussian prior on $(v_0,\kappa,\theta,\xi,\rho)$ in a transformed space $\varphi$.
-
-\paragraph{Transform.} For parameter $i$,
-\[
-  \varphi_i=\begin{cases}\log p_i & i\in\texttt{log\_params}\ (v_0,\kappa,\theta,\xi),\\
-  p_i & \text{otherwise }(\rho).\end{cases}
-\]
-\paragraph{Prior.} With the range mapped to $\varphi$-space as $[\tilde\ell_i,\tilde u_i]$,
-the Gaussian is placed so that the range sits at $\mu_i\mp\sigma_i$:
-\[
-  \mu_i=\tfrac12(\tilde\ell_i+\tilde u_i),\qquad
-  \sigma_i=\tfrac12(\tilde u_i-\tilde\ell_i).
-\]
-For log parameters $e^{\mu_i}$ is the geometric centre of the physical range. A draw is
-\[
-  z_i\sim\mathcal N(0,1)\ \text{truncated to } |z_i|\le c,\qquad
-  \varphi_i=\mu_i+\sigma_i z_i,\qquad
-  p_i=\begin{cases}e^{\varphi_i}&\text{log scale}\\ \varphi_i&\text{otherwise.}\end{cases}
-\]
-Parameters are independent. With the default $c=1$ every draw lies inside the configured
-range (the smoke test checks this). Each asset draws independently from the same prior.
-
-\paragraph{Functions.}
-\begin{itemize}
-  \item \texttt{log\_mask}: boolean mask over \texttt{names} marking log-scale parameters.
-  \item \texttt{prior\_moments}: returns $(\mu,\sigma)$ as above. Also used by
-        \texttt{strike\_grid}.
-  \item \texttt{sample\_parameters}: returns an array of shape $(n,A,5)$ in physical units.
-        It first draws $z$ of shape $(n,A,5)$ with \texttt{rng.standard\_normal}. Truncation is
-        done by \emph{rejection}: entries with $|z|>c$ are redrawn (only those entries) until all
-        lie in $[-c,c]$. Clipping is avoided because it would put mass on the bounds.
-        Raises \texttt{ValueError} if $n<1$. With $A=1$ the random draws are
-        the same as in the legacy \texttt{sample\_parameters}.
-\end{itemize}
-
-%----------------------------------------------------------------------
-\section{\texttt{simulation.py}}
-
-Full-truncation Euler simulation of the Heston model under the risk-neutral measure:
+The underlying follows the Heston model under a risk-neutral measure. With $S_t$ the price, $x_t=\log S_t$ the log-price and $v_t$ the instantaneous variance,
 \begin{align}
-  \dd S_t &= r S_t\,\dd t+\sqrt{v_t}\,S_t\,\dd W^S_t,\\
-  \dd v_t &= \kappa(\theta-v_t)\,\dd t+\xi\sqrt{v_t}\,\dd W^v_t,\qquad
-  \dd\langle W^S,W^v\rangle_t=\rho\,\dd t .
+  dS_t &= r\,S_t\,dt + \sqrt{v_t}\,S_t\,dW^S_t, \label{eq:heston-S}\\
+  dv_t &= \kappa(\theta - v_t)\,dt + \xi\sqrt{v_t}\,dW^v_t,
+  \qquad d\langle W^S,W^v\rangle_t=\rho\,dt, \label{eq:heston-v}
 \end{align}
-The simulation is done in $x_t=\log S_t$. Parameters are constant along each path. All
-step formulas are element-wise over $(n,A)$.
+where $r$ is the (net) risk-neutral drift, $\kappa>0$ the mean-reversion speed, $\theta>0$ the long-run variance, $\xi>0$ the volatility of variance, $\rho\in[-1,1]$ the correlation, and $S_0>0$, $v_0>0$ are the initial price and variance. By It\^o's formula
+\begin{equation}
+  dx_t=\bigl(r-\tfrac12 v_t\bigr)dt+\sqrt{v_t}\,dW^S_t .
+  \label{eq:logprice}
+\end{equation}
 
-\paragraph{\texttt{time\_grid}.} Returns $t_k=k\,\Delta t$, $k=0,\dots,N$, with
-$\Delta t=1/\texttt{steps\_per\_year}$ and $N=\texttt{n\_steps}$ (default $N=2268$,
-$\Delta t=1/1008$), together with $\Delta t$.
+\paragraph{Parameter space.}
+The parameter vector of one asset is
+\begin{equation}
+  \vartheta=(v_0,\kappa,\theta,\xi,\rho)\in\Theta=(0,\infty)^4\times[-1,1]\subset\R^{p},\qquad p=5 ,
+\end{equation}
+where the symbol $\vartheta$ (rather than $\theta$) is used for the whole vector to avoid a clash with the long-run variance $\theta$. With $A$ the number of assets, a batch of $n$ parameter vectors is an array $\vartheta\in\R^{n\times A\times 5}$. Only $A=1$ is built: assets would be independent and there is no cross-asset correlation.
 
-\paragraph{\texttt{correlated\_increments}.} Draws $z\in\mathbb R^{n\times A\times2}$ of
-i.i.d.\ $\mathcal N(0,1)$ and sets (Cholesky mixing)
-\[
-  \Delta W^S=\sqrt{\Delta t}\,z_0,\qquad
-  \Delta W^v=\sqrt{\Delta t}\bigl(\rho z_0+\sqrt{1-\rho^2}\,z_1\bigr),
-\]
-so $\operatorname{corr}(\Delta W^S,\Delta W^v)=\rho$ and each has variance $\Delta t$.
-$\rho$ is a per-path, per-asset array. Assets are independent.
+\paragraph{Transformed space.}
+The transformed parameters are $\varphi=(\log v_0,\log\kappa,\log\theta,\log\xi,\rho)\in\R^5$, i.e.\ $\varphi_i=\log\vartheta_i$ for the four positive parameters and $\varphi_5=\rho$. The map $\vartheta\mapsto\varphi$ is a bijection from $\Theta^\circ=(0,\infty)^4\times(-1,1)$ onto $\R^5$ (restricted to the support below, onto a box).
 
-\paragraph{\texttt{full\_truncation\_step}.} With $v^+=\max(v,0)$,
+\paragraph{Observation space.}
+A simulated economy is a path of the pair $(S,v)$ on a uniform grid with $N+1$ points, so prices and variances live in $\R^{n\times A\times(N+1)}$. Option quotes live on a maturity--moneyness grid with $M$ maturities and $J$ moneyness values, so strikes form an array in $\R^{M\times J}$.
+
+\section{Prior}
+
+For each parameter $i$ a physical range $[\ell_i,u_i]$ is given. Writing $g_i$ for the transform ($\log$ for $i\le4$, identity for $i=5$), the range is placed at one standard deviation either side of a Gaussian centre in $\varphi$-space:
+\begin{equation}
+  \mu_i=\tfrac12\bigl(g_i(\ell_i)+g_i(u_i)\bigr),\qquad
+  \sigma_i=\tfrac12\bigl(g_i(u_i)-g_i(\ell_i)\bigr),
+  \label{eq:mu-sigma}
+\end{equation}
+so $\mu_i$ is the midpoint and $\sigma_i$ the half-width of the transformed range. For log-scale parameters $e^{\mu_i}=\sqrt{\ell_iu_i}$ is the geometric centre of the physical range.
+
+The prior is the Gaussian $\N(\mu,\operatorname{diag}(\sigma^2))$ in $\varphi$-space, truncated coordinate-wise to $|\varphi_i-\mu_i|\le t\,\sigma_i$ with truncation level $t>0$. Its support is the box
+\begin{equation}
+  B=\prod_{i=1}^{5}[\mu_i-t\sigma_i,\ \mu_i+t\sigma_i]\subset\R^5 ,
+  \label{eq:box}
+\end{equation}
+and its density is
+\begin{equation}
+  \pi(\varphi)=\prod_{i=1}^{5}\frac{\sigma_i^{-1}\,\phi\!\bigl(\tfrac{\varphi_i-\mu_i}{\sigma_i}\bigr)}{2\Phi(t)-1}\,
+  \mathbf 1\{|\varphi_i-\mu_i|\le t\sigma_i\},
+\end{equation}
+with $\phi,\Phi$ the standard normal density and distribution function. The coordinates are independent and so are the assets. For $t=1$ the box in physical units is exactly $\prod_i[\ell_i,u_i]$. In physical units the density of a log-scale parameter carries the Jacobian $1/\vartheta_i$.
+
+\paragraph{Sampling.}
+Draw $z_i\sim\N(0,1)$ i.i.d.\ and redraw every entry with $|z_i|>t$ until all satisfy $|z_i|\le t$. Rejection (rather than clipping) gives the truncated law exactly, whereas clipping would put atoms on the faces of $B$. Then $\varphi_i=\mu_i+\sigma_iz_i$ and $\vartheta_i=g_i^{-1}(\varphi_i)$.
+
+\section{Heston dynamics and discretisation}
+
+\paragraph{Time grid.}
+The horizon is a whole number $D$ of trading days with a $252$-day year, each day split into $m$ Euler steps. The step is $\Delta t=1/(252\,m)$, the number of steps is $N=Dm$, the grid is $t_k=k\Delta t$, $k=0,\dots,N$, and the horizon in years is $T_H=D/252=N\Delta t$. The horizon must satisfy $T_H\ge\max_m\tau_m$, the longest option maturity, so that every option payoff is a functional of the simulated path.
+
+\paragraph{Scheme.}
+The paths are generated by the full-truncation Euler--Maruyama scheme (Lord, Koekkoek and van Dijk, 2010), applied to $(x,v)$ with parameters held constant along each path. With $\vp_k=\max(v_k,0)$ and $x_0=\log S_0$, the update $k\to k+1$ is
 \begin{align}
-  x_{k+1}&=x_k+\bigl(r-\tfrac12 v_k^+\bigr)\Delta t+\sqrt{v_k^+}\,\Delta W^S_k,\\
-  v_{k+1}&=v_k+\kappa(\theta-v_k^+)\Delta t+\xi\sqrt{v_k^+}\,\Delta W^v_k .
+  x_{k+1} &= x_k+\bigl(r-\tfrac12\vp_k\bigr)\Delta t+\sqrt{\vp_k}\,\Delta W^S_k, \label{eq:ft-x}\\
+  v_{k+1} &= v_k+\kappa\bigl(\theta-\vp_k\bigr)\Delta t+\xi\sqrt{\vp_k}\,\Delta W^v_k, \label{eq:ft-v}\\
+  S_{k+1}&=e^{x_{k+1}},\qquad \text{stored variance}=\vp_{k+1}.
 \end{align}
-The first equation is the It\^o form of $\dd\log S$; the $-\tfrac12 v$ term keeps $S$ a
-martingale when $r=0$. The state $v$ is kept \emph{unfloored}, while $v^+$ is used in the
-drift and diffusion. A negative $v$ can therefore recover through the mean-reversion term.
+The state $v_k$ is kept unfloored: only its use in the drift and diffusion coefficients is truncated. A negative $v_k$ therefore evolves as $v_{k+1}=v_k+\kappa\theta\Delta t$ and is pulled back towards positive values by the term $\kappa\theta\Delta t$ alone, and the scheme is well defined for every parameter choice, with no Feller-condition requirement. The variance process takes negative values with positive probability, so positivity is handled by truncation and not preserved by the scheme.
 
-\paragraph{\texttt{simulate\_paths}.} Inputs: \texttt{cfg} and \texttt{parameters} of shape
-$(n,A,5)$. It validates the parameters (3-D with last axis 5, non-empty, finite,
-$v_0,\kappa,\theta,\xi\ge0$, $|\rho|\le1$; otherwise \texttt{ValueError}). It starts from
-$x_0=\log S_0$ and $v_0$ (copied, to avoid aliasing the caller's array), and applies
-\texttt{correlated\_increments} and \texttt{full\_truncation\_step} $N$ times, drawing fresh
-increments at each step from the supplied generator. Outputs have shape $(n,A,N+1)$:
+\paragraph{Increments.}
+At each step and for each path and asset, draw independent $z^0,z^1\sim\N(0,1)$ and set
+\begin{equation}
+  \Delta W^S=\sqrt{\Delta t}\,z^0,\qquad
+  \Delta W^v=\sqrt{\Delta t}\,\bigl(\rho z^0+\sqrt{1-\rho^2}\,z^1\bigr).
+\end{equation}
+This is the Cholesky factorisation of the covariance $\Delta t\begin{psmallmatrix}1&\rho\\ \rho&1\end{psmallmatrix}$: both increments have variance $\Delta t$ and correlation $\rho$. Increments are independent across steps, paths and assets.
+
+\paragraph{Properties.}
 \begin{itemize}
-  \item prices $S_k=\exp(x_k)$, with $S_0$ at $k=0$;
-  \item variances $\max(v_k,0)$ (the stored values are floored; the internal state is raw),
-        with $v_0$ at $k=0$.
+  \item Conditionally on $\mathcal F_k$, $x_{k+1}$ is Gaussian with mean $x_k+(r-\frac12\vp_k)\Delta t$ and variance $\vp_k\Delta t$, so $\E[S_{k+1}\mid\mathcal F_k]=S_ke^{r\Delta t}$ exactly. The It\^o correction $-\tfrac12\vp_k$ is what makes the discrete price an exact martingale up to the drift: $\E[S_{k}]=S_0e^{rk\Delta t}$, which for $r=0$ is $\E[S_k]=S_0$ (assuming integrability).
+  \item The scheme is strongly convergent of order $\tfrac12$ in the $\Delta t\to0$ limit under standard regularity conditions, and is observed to have weak order one with small bias for $v$ near zero; see Lord et al.\ (2010) for the comparison with other truncation rules. % TODO: check exact rate claims
+  \item The price is positive by construction, since $S_k=e^{x_k}$.
 \end{itemize}
-A final check raises \texttt{FloatingPointError} if any price or variance is non-finite or any
-price is not positive (a sign of overflow with extreme parameters).
 
-%----------------------------------------------------------------------
-\section{\texttt{strike\_grid.py}}
+\section{Strike grid}
 
-Strikes on a (maturity $\times$ standardised moneyness) grid, independent of the simulated paths:
-\[
-  K_{m,j}=F(\tau_m)\exp\!\bigl(z_j\,\sigma_{\mathrm{ref}}\sqrt{\tau_m}\bigr),\qquad
+Option maturities $\tau_1,\dots,\tau_M$ (years) and standardised moneyness values $z_1,\dots,z_J$ define strikes
+\begin{equation}
+  K_{m,j}=F(\tau_m)\,\exp\!\bigl(z_j\,\sigma_{\rm ref}\sqrt{\tau_m}\bigr),\qquad
   F(\tau)=S_0e^{r\tau},\qquad
-  \sigma_{\mathrm{ref}}=\sqrt{e^{\mu_{v_0}}} .
-\]
-Here $F$ is the forward and $e^{\mu_{v_0}}$ is the geometric centre of the $v_0$ prior range
-($\sqrt{0.05\cdot0.50}=0.158$, so $\sigma_{\mathrm{ref}}=(0.025)^{1/4}$). Thus $\sigma_{\mathrm{ref}}\sqrt{\tau}$ is a
-reference standard deviation of the log-price over $\tau$, and $z$ measures moneyness in
-those units. Because $\sigma_{\mathrm{ref}}$ depends only on the prior, the grid is the same for
-every simulated economy.
+  \sigma_{\rm ref}=\sqrt{e^{\mu_{v_0}}}=(\ell_{v_0}u_{v_0})^{1/4},
+  \label{eq:strikes}
+\end{equation}
+where $F$ is the forward price and $\mu_{v_0}$ is the prior centre of $\log v_0$. Hence $\sigma_{\rm ref}$ is the volatility at the geometric centre of the $v_0$ range, $\sigma_{\rm ref}\sqrt{\tau}$ is a reference standard deviation of the log-price over $\tau$, and $z_j$ measures $\log(K/F)$ in these units ($z=0$ is at-the-money-forward). The grid is deterministic: it depends on neither the simulated paths nor the parameter draws, so every economy is quoted at the same strikes. The array is $K\in\R^{M\times J}$.
 
-\texttt{strike\_grid(cfg)} gets $\mu$ from \texttt{prior\_moments}, finds the index of
-\texttt{"v\_0"} in the prior names, and returns an $(M,J)$ array by broadcasting
-$(M,1)\times(1,J)$: rows are maturities, columns are $z$ values. Units are those of $S_0$.
-The smoke test compares it with the legacy grid at tolerance $10^{-15}$.
+\section{Ground truth}
 
-%----------------------------------------------------------------------
-\section{\texttt{main.py}}
+The ground-truth parameters $\vartheta^\ast$ are the known answers a posterior method is tested against. In $\varphi$-space they sit at
+\begin{equation}
+  \varphi^\ast_i=\mu_i+s_i\,\omega\,\sigma_i,\qquad s\in\{-1,+1\}^5,\quad 0<\omega<t,
+  \label{eq:corner}
+\end{equation}
+that is, at the fraction $\omega$ of the prior half-width from the centre along every coordinate (for instance $\omega=\tfrac34$). The offset is argued as follows.
+\begin{itemize}
+  \item $\omega>0$: at the centre $\varphi=\mu$ the problem is atypically easy, since the prior mean already equals the truth and any estimator that shrinks to the prior would look accurate.
+  \item $\omega<t$: the truth is strictly inside the support $B$ and never on its boundary, so the prior density at $\varphi^\ast$ is positive and the posterior is not pushed against a truncation face.
+\end{itemize}
+All $2^5=32$ sign patterns $s$ are used, so $\varphi^\ast$ ranges over the $32$ corners of the box $\prod_i[\mu_i-\omega\sigma_i,\mu_i+\omega\sigma_i]$, a copy of $B$ shrunk towards its centre by the factor $\omega/t$. They are enumerated, not drawn, so the set is deterministic. In physical units $\vartheta^\ast_i=e^{\varphi^\ast_i}$ for the log-scale parameters and $\vartheta^\ast_5=\rho^\ast=\varphi^\ast_5$.
 
-Entry point of the package: \texttt{uv run python -m one\_asset\_model.dataset.main}.
+A set of $n_\star$ ground-truth rows is formed by assigning corner index $c_i=(i-1)\bmod 32$ to row $i$, so each corner occurs $\lfloor n_\star/32\rfloor$ or $\lceil n_\star/32\rceil$ times, and then applying a uniformly random permutation to the order of the rows. The same corner is used for every asset, giving an array in $\R^{n_\star\times A\times5}$ together with the index vector of corners. Paths for these rows would be simulated by the scheme of the previous section.
 
-\paragraph{\texttt{generate}.} Pipeline:
-\begin{enumerate}
-  \item \texttt{np.random.SeedSequence(cfg.seed).spawn(2)} gives two independent child seeds, and
-        therefore two generators: one for the prior and one for the paths. Changing the
-        time grid or path settings never changes the parameter draws.
-  \item \texttt{sample\_parameters} $\to$ \texttt{parameters}, shape $(n,A,5)$.
-  \item \texttt{simulate\_paths} $\to$ \texttt{prices}, \texttt{variances}, shape $(n,A,N+1)$.
-  \item \texttt{time\_grid(cfg.grid)[0]} $\to$ \texttt{times}, shape $(N+1,)$ in years.
-  \item \texttt{strike\_grid(cfg)} $\to$ \texttt{strikes}, shape $(M,J)$.
-\end{enumerate}
-Returns a dict with keys \texttt{parameters}, \texttt{prices}, \texttt{variances},
-\texttt{times}, \texttt{strikes}, \texttt{config} (\texttt{cfg.to\_dict()}).
+\section{Linear-Gaussian test problem}
 
-\paragraph{\texttt{\_same}.} Exact (bitwise) equality of two \texttt{generate} outputs on
-\texttt{parameters}, \texttt{prices}, \texttt{variances}.
+\paragraph{Model.}
+A test problem with an exactly known posterior replaces the Heston simulator by a linear map. With $d$ the observation dimension,
+\begin{equation}
+  \hat S=A\varphi+\varepsilon,\qquad \varepsilon\sim\N(0,s^2\Id_d),\qquad A\in\R^{d\times p},\ p=5,\ \hat S\in\R^d,
+\end{equation}
+where $s>0$ is the noise standard deviation and $\varphi$ has the truncated Gaussian prior $\pi$ above, with support $B$. The design matrix $A$ is drawn once, with i.i.d.\ $\N(0,1/p)$ entries, and then held fixed. The scaling $1/p$ makes each noiseless component $A_i\varphi$ have variance $\|\varphi\|^2/p$ over the draw of $A$.
 
-\paragraph{\texttt{main}.} Smoke test with \texttt{SimulationConfig(seed=42, n\_paths=200)};
-prints PASS/FAIL per check and returns 0 if all pass, else 1. Checks:
-\begin{enumerate}
-  \item shapes; all finite, $S>0$, $v\ge0$;
-  \item prior draws lie inside the configured ranges;
-  \item same seed gives identical output; seed 43 gives different output; a JSON round-trip
-        of the config reruns identically;
-  \item a coarser grid (\texttt{steps\_per\_day=1}) keeps the same parameter draws
-        (stream separation);
-  \item martingale check: $|\bar S_T-S_0e^{rT}|<4\,\mathrm{SE}$ with
-        $\mathrm{SE}=\mathrm{std}(S_T)/\sqrt n$ (sample std with \texttt{ddof=1}),
-        which tests $\E[S_T]=S_0e^{rT}$;
-  \item legacy equivalence: two generators seeded with 7, 50 paths,
-        \texttt{steps\_per\_day=1} and \texttt{horizon\_days=567} (the legacy grid is one step
-        per day, $252$ per year). Parameters first, then paths, in the same order as the legacy
-        code. Draws and paths must be identical to \texttt{legacy.sample\_parameters},
-        \texttt{legacy.make\_euler\_grid}, \texttt{legacy.euler\_maruyama\_sim}; strikes must match
-        \texttt{legacy.make\_strike\_grid} (\texttt{allclose}, \texttt{rtol}=0, \texttt{atol}=$10^{-15}$).
-\end{enumerate}
-The legacy module is imported lazily inside \texttt{main}. It also prints the mean $S_T$
-(with its target) and mean $v_T$.
+\paragraph{Data.}
+Training pairs $(\varphi^{(j)},\hat S^{(j)})$ are drawn with $\varphi^{(j)}\sim\pi$ and $\hat S^{(j)}=A\varphi^{(j)}+\varepsilon^{(j)}$, i.e.\ from the joint law of the model. Test observations are $\hat S_c=A\varphi^\ast_c+\varepsilon_c$, one per ground-truth corner $c=1,\dots,32$ of \eqref{eq:corner}.
+
+\paragraph{Exact posterior.}
+Let $\Sigma_0=\operatorname{diag}(\sigma_1^2,\dots,\sigma_5^2)$. For $\varphi\in B$,
+\begin{equation}
+  \pi(\varphi\mid\hat S)\ \propto\ \N(\varphi;\mu,\Sigma_0)\,\N(\hat S;A\varphi,s^2\Id)\,\mathbf 1_B(\varphi).
+\end{equation}
+The product of the two Gaussians is, up to a constant in $\varphi$, the Gaussian $\N(m,C)$ with
+\begin{equation}
+  C=\Bigl(\Sigma_0^{-1}+\tfrac1{s^2}A^\top A\Bigr)^{-1},\qquad
+  m=C\Bigl(\Sigma_0^{-1}\mu+\tfrac1{s^2}A^\top\hat S\Bigr).
+  \label{eq:post}
+\end{equation}
+The indicator of the box multiplies it, so the posterior is $\N(m,C)$ truncated to $B$. The Gaussian factor uses the untruncated prior covariance $\Sigma_0$, because the truncation of the prior is exactly the indicator $\mathbf 1_B$ and its normalising constant does not depend on $\varphi$. The covariance $C$ does not depend on the observation, while $m$ is affine in $\hat S$.
+
+\paragraph{Reference samples.}
+Exact posterior samples are obtained by drawing i.i.d.\ from $\N(m,C)$ and keeping only the draws that fall in $B$. Rejection, as for the prior, yields the truncated law exactly.
+
+\paragraph{Purpose.}
+Both the prior and the likelihood are known in closed form, so a conditional density estimator trained on the pairs, or an MCMC sampler run on $\pi(\varphi)\N(\hat S;A\varphi,s^2\Id)$, has an exact reference $\N(m,C)\big|_B$ at every test observation. A method that fails to reproduce it on this problem is wrong independently of anything specific to the Heston model.
+
+\section{Independent randomness}
+
+All randomness is derived from one master seed, split into four independent streams: one for the parameter draws, one for the Brownian increments, one for the ground-truth ordering and one for the linear-Gaussian problem (design matrix, training noise and test noise). Because the streams are independent, changing the time grid or any path setting changes the paths but not the parameter draws, and the linear-Gaussian data are independent of the Heston data.
 
 \end{document}

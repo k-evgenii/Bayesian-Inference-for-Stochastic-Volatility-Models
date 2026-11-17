@@ -6,16 +6,22 @@ so any dataset can be regenerated from its saved config.
 
 Defaults reproduce `one_asset_model/legacy/data_generation_underlying.py` exactly.
 
-Pipeline position: first stage. `prior.py`, `simulation.py` and `strike_grid.py` all
-read their settings from these objects; `main.py` ties them together.
+Pipeline position: first stage. `prior.py`, `simulation.py`, `strike_grid.py`,
+`ground_truth.py` and `linear_debug.py` all read their settings from these objects;
+`main.py` ties them together.
+
+All validation happens in `__post_init__`, so an invalid config fails at construction
+time rather than deep inside a simulation.
 
 Classes:
     PriorConfig       - ranges / log-scale flags / truncation of the parameter prior.
     TimeGridConfig    - Euler time grid (horizon, steps per day, trading-day calendar).
     MarketConfig      - spot price S_0 and risk-neutral drift.
     OptionGridConfig  - option maturities and standardised-moneyness grid.
-    SimulationConfig  - the top-level bundle (seed, n_paths, n_assets + the four above),
-                        with JSON round-trip via `to_dict` / `from_dict`.
+    GroundTruthConfig - where the known-answer parameters theta* sit (offset, row count).
+    LinearDebugConfig - size and noise level of the linear-Gaussian debugging problem.
+    SimulationConfig  - the top-level bundle (seed, n_paths, n_assets + the six sub-configs
+                        above), with JSON round-trip via `to_dict` / `from_dict`.
 """
 
 from __future__ import annotations
@@ -28,8 +34,10 @@ class PriorConfig:
     """Truncated Gaussian prior on the Heston parameters.
 
     Each parameter is mapped to phi-space (log for positive parameters, identity for
-    rho). Its range [lo, hi] is placed at mu -/+ sigma in phi-space, and draws are
-    truncated to |z| <= `truncation` standard deviations.
+    rho). Its range [lo, hi] is placed at mu -/+ sigma in phi-space, i.e. mu is the
+    midpoint and sigma the half-width of the (transformed) range, and draws are
+    truncated to |z| <= `truncation` standard deviations. With truncation = 1 the
+    draws fill exactly [lo, hi]; the actual mu / sigma computation lives in prior.py.
 
     Attributes:
         names: parameter names, in the column order used by every parameter array.
@@ -142,14 +150,59 @@ class OptionGridConfig:
 
 
 @dataclass(frozen=True)
+class GroundTruthConfig:
+    """Ground-truth parameters theta*: the 'known answer' of the synthetic dataset.
+
+    In phi-space each parameter sits at mu_i + s_i * offset * sigma_i with s_i = +/-1, so
+    theta* is never at the prior centre (where the problem is easy) and never on the
+    border (offset < truncation). All 2^5 = 32 sign patterns ("corners") are used.
+
+    Attributes:
+        offset: distance from the centre in units of the half-width sigma_i (0.75 = 3/4).
+        n_parameters: number of ground-truth rows; corners are repeated as evenly as
+            possible (10000 = 312 * 32 + 16, so 16 corners appear 313 times).
+    """
+
+    offset: float = 0.75
+    n_parameters: int = 10000
+
+    def __post_init__(self) -> None:
+        """Check offset > 0 and at least one row per corner."""
+        if self.offset <= 0:
+            raise ValueError("offset must be positive.")
+        if self.n_parameters < 32:
+            raise ValueError("n_parameters must be at least 32 (one per corner).")
+
+
+@dataclass(frozen=True)
+class LinearDebugConfig:
+    """Linear-Gaussian debugging problem  S_hat = A phi + eps,  eps ~ N(0, noise_sd^2 I).
+
+    Attributes:
+        obs_dim: dimension d of the observation S_hat.
+        noise_sd: standard deviation of the observation noise eps.
+        n_train: number of (phi, S_hat) training pairs drawn from the prior.
+    """
+
+    obs_dim: int = 20
+    noise_sd: float = 0.1
+    n_train: int = 10000
+
+    def __post_init__(self) -> None:
+        """Check all sizes and the noise level are positive."""
+        if self.obs_dim < 1 or self.n_train < 1 or self.noise_sd <= 0:
+            raise ValueError("obs_dim, n_train and noise_sd must be positive.")
+
+
+@dataclass(frozen=True)
 class SimulationConfig:
     """Everything needed to reproduce one simulation run.
 
     Attributes:
-        seed: master seed; `main.generate` spawns independent prior / path streams from it.
+        seed: master seed; `main.generate` spawns independent prior / path / truth streams from it.
         n_paths: number of simulated parameter draws / paths.
         n_assets: size of the asset axis A in every array (only 1 is supported).
-        prior, grid, market, options: the sub-configs defined above.
+        prior, grid, market, options, ground_truth, linear_debug: the sub-configs defined above.
     """
 
     seed: int = 42
@@ -159,11 +212,22 @@ class SimulationConfig:
     grid: TimeGridConfig = field(default_factory=TimeGridConfig)
     market: MarketConfig = field(default_factory=MarketConfig)
     options: OptionGridConfig = field(default_factory=OptionGridConfig)
+    ground_truth: GroundTruthConfig = field(default_factory=GroundTruthConfig)
+    linear_debug: LinearDebugConfig = field(default_factory=LinearDebugConfig)
 
     def __post_init__(self) -> None:
-        """Cross-check: grid covers the longest maturity; n_paths >= 1; n_assets == 1."""
+        """Cross-check the sub-configs against each other and the top-level fields.
+
+        Raises ValueError if the time grid is shorter than the longest option maturity
+        (options could not be priced from the simulated paths), if the ground-truth
+        offset is not strictly below the prior truncation (theta* would sit on or
+        outside the prior border), or if n_paths < 1. Raises NotImplementedError if
+        n_assets != 1.
+        """
         if self.grid.horizon < max(self.options.maturities):
             raise ValueError("the time grid must reach the longest option maturity.")
+        if self.ground_truth.offset >= self.prior.truncation:
+            raise ValueError("ground-truth offset must be smaller than the prior truncation (theta* strictly inside).")
         if self.n_paths < 1:
             raise ValueError("n_paths must be a positive integer.")
         if self.n_assets != 1:
@@ -187,6 +251,7 @@ class SimulationConfig:
             A SimulationConfig equal to the original (tuples restored, so == holds).
         """
         p = d["prior"]
+        # PriorConfig holds nested tuples, so it is rebuilt by hand (lists -> tuples)
         prior = PriorConfig(
             names=tuple(p["names"]),
             ranges=tuple(tuple(r) for r in p["ranges"]),
@@ -198,10 +263,12 @@ class SimulationConfig:
             n_paths=d["n_paths"],
             n_assets=d["n_assets"],
             prior=prior,
-            grid=TimeGridConfig(**d["grid"]),
+            grid=TimeGridConfig(**d["grid"]),        # flat configs: only scalars, so ** works directly
             market=MarketConfig(**d["market"]),
             options=OptionGridConfig(
                 maturities=tuple(d["options"]["maturities"]),
                 z_grid=tuple(d["options"]["z_grid"]),
             ),
+            ground_truth=GroundTruthConfig(**d["ground_truth"]),
+            linear_debug=LinearDebugConfig(**d["linear_debug"]),
         )
