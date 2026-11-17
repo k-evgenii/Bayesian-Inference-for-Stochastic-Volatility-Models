@@ -6,7 +6,7 @@ Synthetic single-asset Heston data: draws parameters from a prior, simulates `(S
 
 | Entry | Description |
 |---|---|
-| `__init__.py` | Package docstring only, no re-exports, so import from the submodules listed below. |
+| `__init__.py` | Package docstring only, no re-exports, so import from the submodules listed below. The docstring lists only `config`, `prior`, `simulation`, `strike_grid` and `main`; it predates `ground_truth` and `linear_debug`. |
 | `config.py` | Frozen dataclasses (`PriorConfig`, `TimeGridConfig`, `MarketConfig`, `OptionGridConfig`, `GroundTruthConfig`, `LinearDebugConfig`, `SimulationConfig`) holding every modelling assumption; validation in `__post_init__`; JSON round-trip via `to_dict` / `from_dict`. |
 | `prior.py` | Truncated Gaussian prior in φ-space (log for `v_0, κ, θ, ξ`, identity for `ρ`): `log_mask`, `prior_moments`, `sample_parameters`. |
 | `simulation.py` | Full-truncation Euler scheme for log-price and variance: `time_grid`, `correlated_increments`, `full_truncation_step`, `simulate_paths`. |
@@ -14,6 +14,7 @@ Synthetic single-asset Heston data: draws parameters from a prior, simulates `(S
 | `ground_truth.py` | Known-answer parameters θ*: the 2⁵ = 32 corners at `offset` × half-width from the prior centre, and `n` rows cycling through them: `corner_phi`, `corner_parameters`, `ground_truth_parameters`. |
 | `linear_debug.py` | Linear-Gaussian debugging problem `S_hat = A φ + ε` with an exactly known (box-truncated Gaussian) posterior: `phi_box`, `design_matrix`, `make_training_pairs`, `make_test_observations`, `gaussian_posterior`, `sample_reference_posterior`. |
 | `main.py` | `generate(cfg)` (Heston dataset), `generate_linear_debug(cfg)` (debugging dataset), and `main()` smoke test. |
+| `underlying_visualiser.ipynb` | Visual and numerical debugging notebook (stored with outputs). Part A: five Heston paths plus checks (mean reversion, martingale, correlation, truncation vs Feller ratio). Part B: five draws of the linear debug model, residual and posterior-coverage checks. Reports failing checks, never patches library code. |
 | `notes.tex` | Maths note for this folder. Compile it locally to `notes.pdf`, which is a build product: git-ignored and not tracked. |
 
 ## Key functions and classes
@@ -103,6 +104,9 @@ Shapes: `n` = paths, `A` = assets (1), `P` = 5 parameters (`v_0, kappa, theta, x
 | `LinearDebugConfig.noise_sd` | 0.1 | – | Std of the noise ε. |
 | `LinearDebugConfig.n_train` | 10000 | pairs | Training pairs `(φ, S_hat)`. |
 | Smoke test | `seed=42`, `n_paths=200` | – | Fast check size; tolerances: martingale 4 SE, noise std 5%, strikes `atol=1e-15`. |
+| Notebook paths | `seed=42`, `n_paths=5` | paths | The five parameter vectors inspected in Part A and the five draws in Part B. |
+| Notebook replicates | 1000 per parameter vector, `default_rng(123)` | paths | Re-simulation for the statistical checks. |
+| Notebook tolerances | CIR mean and `E[S_T]` max &#124;z&#124; < 4; correlation within 0.03 of ρ; residual std within 3% of `noise_sd`; normaltest p > 0.01; `A` variance within 40% of 1/P; truth coverage inside ±2 between 85% and 100% | – | Pass/fail thresholds of the notebook checks. |
 
 ## Design decisions
 
@@ -114,14 +118,15 @@ Shapes: `n` = paths, `A` = assets (1), `P` = 5 parameters (`v_0, kappa, theta, x
 - **Full truncation:** the Euler state `v` stays raw (can recover through mean reversion), `max(v, 0)` is used in drift and diffusion, and the stored variance is floored at 0.
 - **Fixed strike grid:** `sigma_ref` uses the geometric centre of the `v_0` prior, so every simulated economy shares the same strikes.
 - **Asset axis everywhere:** all arrays carry axis `A`; only `correlated_increments` would need to change for cross-asset correlation.
+- **Notebook as a reporter, not a fixer:** `underlying_visualiser.ipynb` only calls the library (`generate`, `generate_linear_debug`, `simulate_paths`); a failing check is printed, never patched. Statistical checks use 1000 replicates per parameter vector because five paths are too few for statistics.
 - **Legacy equivalence:** defaults reproduce `legacy/data_generation_underlying.py`. The legacy grid has one step per day, so the smoke test compares with `steps_per_day=1`.
 - **Linear debug problem:** known truncated-Gaussian posterior; if flow matching or MCMC cannot recover it, the code has a bug. Nothing is solved in this folder.
 
 ## How it fits
 
 - Data flow: `config` → `prior.sample_parameters` → `simulation.simulate_paths`; `strike_grid` from the same config; `ground_truth` reuses `prior_moments`/`log_mask`; `linear_debug` reuses the prior and `ground_truth.corner_phi`. `main.generate` and `main.generate_linear_debug` assemble the outputs.
-- Uses: `numpy` only; `main.main` imports `../legacy/data_generation_underlying.py` lazily for the equivalence check.
-- Used by: nothing yet. Intended consumers are option pricing, flow matching and MCMC (placeholder folders). No pytest suite exists for this folder; `main.py` is the check.
+- Uses: `numpy` only in the library; `main.main` imports `../legacy/data_generation_underlying.py` lazily for the equivalence check. The notebook also needs `pandas`, `scipy`, `matplotlib` and `IPython`.
+- Used by: the notebook `underlying_visualiser.ipynb` (imports `config`, `main`, `simulation`). Intended consumers of the library are option pricing, flow matching and MCMC (placeholder folders). No pytest suite exists for this folder; `main.py` is the check.
 - Only `n_assets = 1` is supported.
 
 ## Usage
@@ -137,6 +142,7 @@ cfg = SimulationConfig(seed=42, n_paths=1000)
 out = generate(cfg)               # paths, strikes, ground-truth parameters
 lin = generate_linear_debug(cfg)  # linear-Gaussian debugging dataset
 ```
+Notebook: open `underlying_visualiser.ipynb` in Jupyter/VS Code. It finds the repository root itself (the folder holding `pyproject.toml`), so the kernel can start in this folder.
 
 ## Maths
 See [`notes.tex`](notes.tex).
