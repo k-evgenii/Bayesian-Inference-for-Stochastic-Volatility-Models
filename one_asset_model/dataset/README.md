@@ -6,7 +6,7 @@ Synthetic single-asset Heston data: draws parameters from a prior, simulates `(S
 
 | Entry | Description |
 |---|---|
-| `__init__.py` | Docstring only (lists `config`, `prior`, `simulation`, `strike_grid`, `main`; it does not yet mention `ground_truth` or `linear_debug`). No re-exports, so import from the submodules. |
+| `__init__.py` | Package docstring only, no re-exports, so import from the submodules listed below. |
 | `config.py` | Frozen dataclasses (`PriorConfig`, `TimeGridConfig`, `MarketConfig`, `OptionGridConfig`, `GroundTruthConfig`, `LinearDebugConfig`, `SimulationConfig`) holding every modelling assumption; validation in `__post_init__`; JSON round-trip via `to_dict` / `from_dict`. |
 | `prior.py` | Truncated Gaussian prior in φ-space (log for `v_0, κ, θ, ξ`, identity for `ρ`): `log_mask`, `prior_moments`, `sample_parameters`. |
 | `simulation.py` | Full-truncation Euler scheme for log-price and variance: `time_grid`, `correlated_increments`, `full_truncation_step`, `simulate_paths`. |
@@ -14,8 +14,7 @@ Synthetic single-asset Heston data: draws parameters from a prior, simulates `(S
 | `ground_truth.py` | Known-answer parameters θ*: the 2⁵ = 32 corners at `offset` × half-width from the prior centre, and `n` rows cycling through them: `corner_phi`, `corner_parameters`, `ground_truth_parameters`. |
 | `linear_debug.py` | Linear-Gaussian debugging problem `S_hat = A φ + ε` with an exactly known (box-truncated Gaussian) posterior: `phi_box`, `design_matrix`, `make_training_pairs`, `make_test_observations`, `gaussian_posterior`, `sample_reference_posterior`. |
 | `main.py` | `generate(cfg)` (Heston dataset), `generate_linear_debug(cfg)` (debugging dataset), and `main()` smoke test. |
-| `notes.tex` | Maths note for this folder. |
-| `notes.pdf` | Compiled `notes.tex`. |
+| `notes.tex` | Maths note for this folder. Compile it locally to `notes.pdf`, which is a build product: git-ignored and not tracked. |
 
 ## Key functions and classes
 

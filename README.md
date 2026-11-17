@@ -22,7 +22,7 @@
 ```
 
 ### How to navigate
-Every folder has a `README.md` (what is there) and a `notes.tex` (the maths). `docs/` is the exception: `asset_model_cfm_notes.tex` there is the maths itself. Some folders (`tests/`, `tests/one_asset_model/`) have no `notes.tex` of their own, and the placeholder folders have none yet.
+Every folder has a `README.md` (what is there) and a `notes.tex` (the maths). Each `notes.tex` is compiled locally to `notes.pdf`, which is a build product: git-ignored and not tracked. `docs/` is the exception: `asset_model_cfm_notes.tex` there is the maths itself, and its PDF is tracked. Some folders (`tests/`, `tests/one_asset_model/`) have no `notes.tex` of their own, and the placeholder folders have none yet.
 
 ### Layout convention
 `one_asset_model/` holds one child folder per algorithm or component (`dataset/`, `flow_matching/`, `mcmc/`, ...), plus `studies/` for the studies we reference and `legacy/` for the original code we rebuild from. `tests/` mirrors this tree.
