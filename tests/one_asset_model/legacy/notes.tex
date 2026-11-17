@@ -1,0 +1,86 @@
+\documentclass{article}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage[hidelinks]{hyperref}
+
+\title{\texttt{tests/one\_asset\_model/legacy}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\noindent
+These \texttt{pytest} files test the modules in \texttt{one\_asset\_model/legacy}
+(see \texttt{one\_asset\_model/legacy/notes.tex} for the equations). Notation: $S$ spot, $v$ variance, $(\kappa,\theta,\xi,\rho)$ Heston parameters, $r$ rate, $\tau$ maturity, $K$ strike.
+The folder contains no \texttt{\_\_init\_\_.py}.
+
+% ======================================================================
+\section{\texorpdfstring{\texttt{test\_dataset.py}}{test\_dataset.py}}
+
+Tests \texttt{dataset.py}. Each test writes a tiny dataset to \texttt{tmp\_path} with
+\texttt{SMALL}: $6$ samples, horizon $0.25$ years, \texttt{chunk\_size}$=3$, \texttt{seed}$=11$
+($0.25\cdot1008=252$ Euler steps, divisible by $4$ steps per observation, so $63$ intervals and $n_{\mathrm{obs}}=64$ dates), and reads it back with \texttt{load\_dataset}.
+
+\begin{itemize}
+  \item \texttt{test\_shapes\_ranges\_and\_metadata} (\texttt{min\_feller\_ratio}$=0.3$): shapes $(6,5)$, $(6,64)$, $(6,64,6,7)$; $t_0=0$, $t_{\text{last}}=0.25$; $S_0=1$;
+  every sampled $2\kappa\theta/\xi^2\ge0.3$; surfaces finite with $-10^{-5}<C/S<1+10^{-5}$ (slack for float32); valid fraction $>0.99$; config stored in \texttt{meta.json}.
+  \item \texttt{test\_workers\_do\_not\_change\_results}: $1$ and $2$ workers give bit-identical \texttt{parameters}, \texttt{S\_daily}, \texttt{v\_daily}, \texttt{surface}, \texttt{valid} (per-chunk child seeds).
+  \item \texttt{test\_seed\_changes\_results}: seeds $11$ and $12$ give different parameters.
+  \item \texttt{test\_misaligned\_horizon\_is\_rejected}: horizon $0.2501$ raises \texttt{ValueError}.
+  \item \texttt{test\_mc\_labeller\_same\_paths\_and\_agrees\_with\_fourier}: with \texttt{labeller="mc"}, \texttt{mc\_paths}$=2048$ the parameters, spots and variances equal the Fourier run exactly;
+  standard errors finite and all states valid; among cells with $\mathrm{se}>10^{-7}$ at least $97\%$ satisfy $|C^{\mathrm{MC}}-C^{\mathrm{Fourier}}|<4\,\mathrm{se}+2\cdot10^{-3}$ (loose because of Euler bias at $252$ steps per year). Runs torch (GPU if present).
+  \item \texttt{test\_mc\_labeller\_rejects\_worker\_pool}: \texttt{labeller="mc"} with \texttt{n\_workers}$=2$ raises \texttt{ValueError}.
+\end{itemize}
+
+% ======================================================================
+\section{\texorpdfstring{\texttt{test\_heston\_pricer.py}}{test\_heston\_pricer.py}}
+
+Tests the Fourier pricers of \texttt{data\_generation\_options.py}. Reference: \texttt{black\_scholes\_call}, the Black--Scholes call with
+$d_{1,2}=\bigl[\ln(S/K)+(r\pm\tfrac12\sigma^2)\tau\bigr]/(\sigma\sqrt\tau)$.
+The Gao--Hyndman setting \texttt{GH}: $S=100$, $v=0.1$, $\tau=1$, $r=0.03$, $\xi=0.25$, $\rho=-0.8$, $\bar\kappa=3+0.25=3.25$, $\bar\theta=0.3/\bar\kappa$ (Table 4.1 with $\Lambda=1$);
+strikes $80,100,120$; reference prices $25.77840,\,13.45893,\,5.97889$.
+
+\paragraph{v1 pricer (\texttt{heston\_call}, \texttt{heston\_put}).}
+\begin{itemize}
+  \item \texttt{test\_table\_4\_1}: prices match the reference to $2\cdot10^{-4}$.
+  \item \texttt{test\_node\_doubling\_converged}: $256$ vs.\ $512$ nodes differ by $<10^{-8}$.
+  \item \texttt{test\_put\_call\_parity}: $C-P=S-Ke^{-r\tau}$ to $10^{-10}$.
+  \item \texttt{test\_monotone\_and\_bounded\_in\_strike}: on $61$ strikes in $[50,200]$ the price strictly decreases in $K$ and lies in $[\max(S-Ke^{-r\tau},0),S]$ up to $10^{-10}$.
+  \item \texttt{test\_expired\_is\_intrinsic}: $\tau=0$ gives $\max(S-K,0)$.
+  \item \texttt{test\_monte\_carlo\_cross\_check}: $(v_0,\kappa,\theta,\xi,\rho)=(0.09,2,0.09,0.4,-0.7)$, $S_0=1$, $T=1$, $r=0$; $2^{16}$ paths from \texttt{euler\_maruyama\_sim} with $504$ steps per year, seed $123$;
+  for $K\in\{0.9,1,1.1\}$ the Fourier price is within $4\,\mathrm{se}+1.5\cdot10^{-3}$ of the sample mean payoff ($\mathrm{se}=\mathrm{std}/\sqrt{n}$; the extra term is an Euler-bias budget).
+  \item \texttt{test\_short\_maturity\_tends\_to\_black\_scholes}: $\tau=1/252$, $\sigma=\sqrt v$, relative tolerance $2\%$ and absolute $2\cdot10^{-3}$.
+  \item \texttt{test\_small\_xi\_tends\_to\_black\_scholes}: $\xi=0.05$, $\theta=v_0=0.1$, $\kappa=3$, $\rho=0$, $r=0.03$, relative tolerance $1\%$.
+  \item \texttt{test\_broadcasts\_over\_state\_grid\_and\_parameter\_rows}: output shapes $(3,3)$ for a $\tau\times K$ grid and for per-row $\kappa$ against a strike axis; finite values.
+\end{itemize}
+
+\paragraph{v2 pricer (Lewis, \texttt{lewis\_call}, \texttt{heston\_call\_surface}).}
+The strike grid used is \texttt{K\_LOG}$=\ln$\texttt{make\_strike\_grid}$(\texttt{MATURITIES},\texttt{Z\_GRID},S_0=1,r=0)$.
+\begin{itemize}
+  \item \texttt{test\_v2\_table\_4\_1}: same reference prices, tolerance $2\cdot10^{-4}$.
+  \item \texttt{test\_v2\_matches\_v1\_on\_converged\_states}: for up to $15$ prior draws (from $60$, seed $3$) with strict Feller $2\kappa\theta/\xi^2\ge1$ (where v1 is reliable) and $v\in\{\tfrac12v_0,v_0,2v_0\}$ the two pricers agree to $10^{-7}$ and no state is unresolved.
+  \item \texttt{test\_v2\_resolution\_and\_truncation\_converged}: monkeypatching \texttt{OSC\_PER\_PANEL}$=5$ (more panels) or \texttt{LEWIS\_TOL}$=10^{-16}$ (later truncation) moves the surface by $<10^{-8}$ for $v\in\{0.02,0.08,0.3\}$, $(\kappa,\theta,\xi,\rho)=(1.5,0.06,0.6,-0.6)$.
+  \item \texttt{test\_v2\_small\_xi\_tends\_to\_black\_scholes}: as for v1, $1\%$.
+  \item \texttt{test\_v2\_monte\_carlo\_cross\_check}: as for v1 with seed $321$.
+  \item \texttt{test\_v2\_no\_static\_arbitrage\_on\_prior\_draws}: up to $80$ prior draws (from $300$, seed $8$) with Feller ratio $\ge0.1$ and $v\in\{0,\tfrac12v_0,v_0,3v_0\}$ (including $v=0$, the hardest state): not unresolved and \texttt{arbitrage\_violation}$\le10^{-6}$ (bounds, monotonicity, convexity in strike).
+  \item \texttt{test\_v2\_rejects\_invalid\_inputs}: $v<0$, $\tau=0$ and $|\rho|=1$ each raise \texttt{ValueError}.
+\end{itemize}
+
+% ======================================================================
+\section{\texorpdfstring{\texttt{test\_otfm.py}}{test\_otfm.py}}
+
+Tests \texttt{otfm\_core.py} and \texttt{otfm\_train.py}. Helper \texttt{synthetic\_observations}: $n=40$ paths of an exponential random walk (log-steps sd $0.1$) of length $T=24$, surfaces uniform on $[0,0.3]$ of shape $6\times7$, validity mask about $90\%$ true, times \texttt{linspace}$(0,1)$.
+
+\begin{itemize}
+  \item \texttt{test\_core\_bounds\_come\_from\_the\_data\_generator}: \texttt{PARAMETER\_NAMES} and the default bounds equal \texttt{PARAM\_NAMES} and \texttt{PARAM\_RANGES}.
+  \item \texttt{test\_transform\_round\_trip\_and\_bounds}: after \texttt{fit} on $500$ uniform draws the transformed coordinates have mean $0$ and sd $1$ (tolerance $10^{-4}$); \texttt{inverse}$\circ$\texttt{forward} is the identity (rtol $10^{-4}$); \texttt{inverse} of $50\,N(0,I)$ stays in the box.
+  \item \texttt{test\_noise\_statistics\_and\_reproducibility}: with $\sigma_S=0.01$, $\sigma_C=0.002$ the sd of $\ln\hat S$ is $0.01\pm5\cdot10^{-4}$ and the sd of the price noise $0.002\pm10^{-4}$; equal seeds give equal output; $\sigma=0$ is the identity; a negative $\sigma$ raises \texttt{ValueError}.
+  \item \texttt{test\_streaming\_statistics\_match\_direct\_computation}: chunked ($7$) float64 statistics equal direct mean/std over valid cells and over $\ln(S/S_0)$.
+  \item \texttt{test\_condition\_tensor\_shape\_masking\_and\_compression}: shape $(n,45,T)$; invalid dates are zeroed and cannot leak (corrupting them with $10^6$ changes nothing); channel $43$ equals the validity flag; channel $44$ runs from $-1$ to $1$; \texttt{compress} ($\operatorname{asinh}$) shrinks an injected value $100$ by more than a factor $5$.
+  \item \texttt{test\_flow\_matching\_recovers\_a\_known\_gaussian\_posterior}: toy problem $x\sim N(0,I_5)$, $y=x+0.5\,e$, hence $p(x\mid y)=N(0.8\,y,\,0.2\,I)$ (posterior mean $y/(1+0.25)$, variance $0.25/1.25$). A small \texttt{ConditionalVectorField} is trained for $900$ Adam steps (lr $2\cdot10^{-3}$, batch $256$, seed $0$) with $y$ repeated over $T=16$ dummy times;
+  then $400$ samples with $40$ RK4 steps for $40$ test $y$'s must have mean error $<0.12$ and average sd in $(0.36,0.55)$ (exact $\sqrt{0.2}\approx0.447$). An identity stand-in transform lets sampling happen directly in flow coordinates.
+  \item \texttt{test\_sampling\_is\_reproducible\_and\_inside\_the\_prior\_box}: same generator seed gives identical samples; samples lie within bounds; a batch of two conditions given to \texttt{sample\_posterior} raises \texttt{ValueError}.
+  \item \texttt{test\_splits\_are\_disjoint\_and\_cover\_everything}: \texttt{make\_splits}$(100,0.1,0.2)$ partitions the rows with sizes $10$ (val) and $20$ (test), is seed reproducible, and fractions $0.6+0.6$ raise \texttt{ValueError}.
+  \item \texttt{test\_end\_to\_end\_tiny\_run}: dataset of $48$ samples (horizon $0.25$, chunk $24$, seed $3$), two CPU epochs (batch $16$, small network), checkpoint reload, evaluation. With a $10\%$ test split only $5$ economies exist (fewer than the $8$ requested); all per-parameter metrics are finite and \texttt{feller\_violation}$\in[0,1]$.
+\end{itemize}
+
+\end{document}

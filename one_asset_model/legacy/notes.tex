@@ -1,0 +1,360 @@
+\documentclass{article}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage[hidelinks]{hyperref}
+
+\title{\texttt{one\_asset\_model/legacy}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\noindent
+Notation: $S_t$ spot, $v_t$ variance, $x_t=\ln S_t$, $(\kappa,\theta,\xi,\rho)$ Heston parameters, $v_0$ initial variance,
+$r$ risk-free rate (no dividends), $\tau$ time to maturity, $K$ strike, $F=Se^{r\tau}$ forward,
+$k=\ln(K/F)$ log-forward-moneyness, $v^+=\max(v,0)$. The parameter vector is always ordered $(v_0,\kappa,\theta,\xi,\rho)$.
+
+\paragraph{Pipeline.}
+\texttt{data\_generation\_underlying.py} (prior and paths) $\to$ \texttt{data\_generation\_options.py} or
+\texttt{mc\_pricer.py} (option surfaces) $\to$ \texttt{dataset.py} (dataset on disk) $\to$
+\texttt{otfm\_core.py} (flow-matching algorithm) $\to$ \texttt{otfm\_train.py} (training, checkpoints, calibration).
+
+% ======================================================================
+\section{\texorpdfstring{\texttt{\_\_init\_\_.py}}{\_\_init\_\_.py}}
+The file is empty; it only makes \texttt{one\_asset\_model.legacy} importable as a package.
+
+% ======================================================================
+\section{\texorpdfstring{\texttt{data\_generation\_underlying.py}}{data\_generation\_underlying.py}}
+
+\subsection*{Model}
+Under the risk-neutral measure with drift $r$ (argument \texttt{drift}, interpreted as $r-q$ with $q=0$):
+\begin{align*}
+  dS_t &= r S_t\,dt + \sqrt{v_t}\,S_t\,dW^S_t,\\
+  dv_t &= \kappa(\theta-v_t)\,dt + \xi\sqrt{v_t}\,dW^v_t,\qquad \operatorname{corr}(dW^S,dW^v)=\rho .
+\end{align*}
+The module does not price options.
+
+\subsection*{Prior (\texttt{make\_prior\_spec}, \texttt{sample\_parameters})}
+Parameter order \texttt{PARAM\_NAMES} $=(v_0,\kappa,\theta,\xi,\rho)$ with bounds \texttt{PARAM\_RANGES}:
+\begin{center}
+\begin{tabular}{lcccc c}
+ & $v_0$ & $\kappa$ & $\theta$ & $\xi$ & $\rho$\\ \hline
+lower & 0.05 & 0.05 & 0.01 & 0.05 & $-0.95$\\
+upper & 0.50 & 5.00 & 0.50 & 1.50 & $0.10$
+\end{tabular}
+\end{center}
+The coordinates $\phi$ are $\phi=\ln V$ for $V\in\{v_0,\kappa,\theta,\xi\}$ (\texttt{LOG\_PARAMS}) and $\phi_\rho=\rho$.
+With transformed bounds $[a,b]$, \texttt{make\_prior\_spec} returns the bounds and
+\[
+  \mu=\tfrac12(a+b),\qquad \sigma=\tfrac12(b-a),
+\]
+so that the supplied bounds sit at $\mu\mp\sigma$. \texttt{sample\_parameters} draws, independently for each
+sample and component, $Z\sim N(0,1)$ \emph{truncated to $[-1,1]$ by rejection} (rejected entries are redrawn until all lie in the interval;
+the comment says clipping would pile artificial mass on the bounds), sets $\phi=\mu+\sigma Z$ and maps back with $\exp$ for the log parameters.
+The prior is therefore a product of normals with scale $\sigma$ (not the post-truncation standard deviation), truncated to the stated box,
+in log space for $v_0,\kappa,\theta,\xi$. Each row is held fixed along its path. \texttt{sample\_parameters} uses the module constant
+\texttt{LOG\_PARAMS} (not an argument) to decide which columns are exponentiated.
+
+\subsection*{Strike grid (\texttt{make\_strike\_grid})}
+Maturities \texttt{MATURITIES} $=(0.05,0.10,0.25,0.50,1,2)$ years and standardised moneyness
+\texttt{Z\_GRID} $=(-2,-1.25,-0.5,0,0.5,1.25,2)$ give a $6\times 7$ grid:
+\[
+  K_{m,j}=S_0\,e^{r\tau_m}\,\exp\!\bigl(z_j\,\sigma_{\mathrm{ref}}\sqrt{\tau_m}\bigr),\qquad
+  \sigma_{\mathrm{ref}}=\sqrt{\exp(\mu_{v_0})}=\sqrt{\sqrt{0.05\cdot 0.50}}\approx 0.398,
+\]
+i.e.\ the reference volatility is the square root of the geometric centre of the $v_0$ prior range
+(the $v_0$ entry of \texttt{norm\_params}). With $S_0=1$ the output is the ratio $K/S_0$.
+
+\subsection*{Time grid (\texttt{make\_euler\_grid})}
+$\Delta t=1/\texttt{steps\_per\_year}$ with $\texttt{STEPS\_PER\_YEAR}=252\cdot 4=1008$
+(\texttt{TRADING\_DAYS}$=252$, \texttt{STEPS\_PER\_DAY}$=4$). The grid is $t_n=n\Delta t$, $n=0,\dots,N$, with $N=\mathrm{round}(\text{horizon}\cdot\text{steps\_per\_year})$.
+A \texttt{ValueError} is raised if horizon $\times$ steps per year is not an integer within $10^{-8}$
+(the tolerance absorbs floating-point errors such as $0.25\cdot1008=252.00000000000003$).
+\texttt{RESIDUAL\_DECAY} is defined but unused here; the commented-out \texttt{MarketConfig} dataclass is also unused.
+
+\subsection*{Correlated increments (\texttt{correlated\_increments})}
+With $Z_0,Z_1$ i.i.d.\ $N(0,1)$ per path,
+\[
+  \Delta W^S=\sqrt{\Delta t}\,Z_0,\qquad
+  \Delta W^v=\sqrt{\Delta t}\bigl(\rho Z_0+\sqrt{1-\rho^2}\,Z_1\bigr),
+\]
+which gives variance $\Delta t$ for each and covariance $\rho\Delta t$. $\rho$ may be a scalar or an array of shape \texttt{(n\_paths,)};
+a \texttt{ValueError} is raised if some $\rho\notin[-1,1]$. The generator \texttt{rng} is created outside and reused.
+
+\subsection*{Full-truncation Euler step (\texttt{und\_and\_var\_step})}
+The state is the log-price $x_n$ and the \emph{raw} variance $v_n$ (it may become negative). One step is
+\begin{align*}
+  x_{n+1} &= x_n + \bigl(r-\tfrac12 v_n^+\bigr)\Delta t + \sqrt{v_n^+}\,\Delta W^S_n,\\
+  v_{n+1} &= v_n + \kappa\,(\theta-v_n^+)\,\Delta t + \xi\sqrt{v_n^+}\,\Delta W^v_n .
+\end{align*}
+The same $v_n^+$ is used in the drift and the diffusion of both equations; the raw $v_n$ is kept in the first term of the variance update.
+
+\subsection*{Simulation (\texttt{euler\_maruyama\_sim})}
+Each row of \texttt{parameters} (shape $(n_{\text{paths}},5)$) is an independent economy; all rows advance together, vectorised over paths.
+Validation: shape, finiteness, $v_0,\kappa,\theta,\xi\ge0$, $|\rho|\le1$, time grid starts at $0$ with at least two points and uniform positive steps.
+It returns \texttt{prices} $=S_{t_n}=\exp(x_n)$ with \texttt{prices[:,0]}$=S_0$, and \texttt{variances} $=v_{t_n}^+$ (floored at $0$ when stored, with $v_0$ stored unmodified).
+A \texttt{FloatingPointError} is raised if any price or variance is non-finite or a price is non-positive.
+The \texttt{\_\_main\_\_} block is a smoke test (seed 42, 4 samples, horizon $0.25$, 252 steps per year) printing shapes and $\mathbb E[S_T]\approx S_0$ for zero drift.
+
+% ======================================================================
+\section{\texorpdfstring{\texttt{data\_generation\_options.py}}{data\_generation\_options.py}}
+
+An option has no SDE of its own: its price is a deterministic function of $(S_t,v_t,\tau,K)$ and the parameters. The module contains
+two Fourier pricers for European calls under Heston (zero dividends); nothing is simulated here.
+The characteristic function is the branch-cut-free form of Gao \& Hyndman (arXiv:2512.05326, Theorem 2.1) with their
+$\sigma\to\xi$, $a=\kappa\theta$, $q=0$, $\Lambda=0$ (risk-neutral simulation).
+
+\subsection*{Kernel (\texttt{heston\_psi})}
+For $i\in\{1,2\}$ let $b_1=\kappa-\rho\xi$, $c_1=\tfrac12$, $b_2=\kappa$, $c_2=-\tfrac12$ (selected by \texttt{which}), $a=\kappa\theta$, and
+\begin{align*}
+  \lambda &= b-i\xi\rho p,\\
+  \gamma &= \sqrt{\xi^2\,(p^2-2icp)+\lambda^2}\quad\text{(principal branch)},\\
+  \zeta &= \frac{2\gamma}{\gamma+\lambda+(\gamma-\lambda)e^{-\gamma\tau}},\\
+  \psi_i(p) &= \exp\!\Bigl(ip\,r\tau+\frac{\gamma+\lambda}{\xi^2}(1-\zeta)\,v-\frac{\gamma-\lambda}{\xi^2}\,a\tau+\frac{2a}{\xi^2}\ln\zeta\Bigr).
+\end{align*}
+$\psi_i$ is the characteristic function of the log-price increment over $\tau$ under measure $P_i$. The form of $\zeta$ keeps every exponential decaying, so there is no overflow at large $p$.
+
+\subsection*{Pricer v1: $P_1/P_2$ formula (\texttt{heston\_probability}, \texttt{heston\_call}, \texttt{heston\_put})}
+With $x=\ln(S/K)$:
+\begin{align*}
+  P_i &= \tfrac12+\frac1\pi\int_0^\infty \operatorname{Re}\!\Bigl[\frac{e^{ipx}\psi_i(p)}{ip}\Bigr]dp,\\
+  C &= S\,P_1-K e^{-r\tau}P_2 .
+\end{align*}
+The factor $e^{ipx}$ is essential because $\psi_i$ is the characteristic function of the \emph{increment}; without it the formula holds only at the money.
+The integral on $[0,p_{\max}]$ is evaluated by fixed Gauss--Legendre quadrature with \texttt{N\_QUAD\_NODES}$=256$ nodes
+(\texttt{\_gauss\_legendre}, cached per node count) via $p=\tfrac{p_{\max}}2(\text{node}+1)$ and weights scaled by $p_{\max}/2$; the nodes never contain $p=0$, so the pole $1/(ip)$ is avoided.
+All inputs are broadcast and a trailing quadrature axis of length $n_{\text{nodes}}$ is added (memory $\propto$ broadcast shape $\times\,n_{\text{nodes}}$ complex128).
+Expired entries ($\tau\le0$) return the intrinsic value $\max(S-K,0)$. Input checks: $S,K>0$, $v\ge0$, $\tau\ge0$, $\xi>0$, $|\rho|<1$.
+\texttt{heston\_put} uses put--call parity $P=C-S+Ke^{-r\tau}$.
+
+\paragraph{Truncation point (\texttt{\_p\_max}).}
+$|\psi_i(p)|/p$ is evaluated at 48 log-spaced probe frequencies \texttt{PROBE\_P}$=\texttt{logspace}(-1,5,48)$.
+Let $p_\ell$ be the last probe with $|\psi_i|/p>\texttt{PSI\_TOL}=10^{-14}$; then $p_{\max}=1.5\,p_{\ell+1}$ (capped at the last probe).
+If no probe is significant the floor is used. The result is clipped to $[\texttt{P\_MAX\_FLOOR},\texttt{P\_MAX\_CAP}]=[20,10^5]$.
+The comment explains that a closed-form decay rate $e^{-Dp}$ is only the $p\to\infty$ asymptote and can cut too early when $v$ is near zero.
+States that never decay within the cap are returned at the cap (the tests flag them).
+
+\subsection*{Pricer v2: Lewis single integral with panels}
+With $Y=\ln(S_T/F)$, $F=Se^{r\tau}$, $k=\ln(K/F)$ the normalised call is
+\[
+  \frac{C}{S}=1-\frac{e^{k/2}}{\pi}\int_0^\infty
+  \frac{\operatorname{Re}\bigl[e^{-iuk}\,\phi_Y(u-\tfrac i2)\bigr]}{u^2+\tfrac14}\,du .
+\]
+\texttt{lewis\_phi} is $\psi_2$ at $p=u-\tfrac i2$ with the $r$ term removed:
+\[
+  \lambda=\kappa-\tfrac12\xi\rho-i\xi\rho u,\qquad
+  \gamma=\sqrt{\xi^2(u^2+\tfrac14)+\lambda^2},
+\]
+with $\zeta$ and $\phi_Y$ as above. The weight $1/(u^2+\frac14)$ bounds the truncation error by $1/p_{\max}$ (an absolute guarantee that the $1/p$ weight of v1 lacks).
+Since $\operatorname{Re}[e^{-iuk}\phi]=\cos(uk)\operatorname{Re}\phi+\sin(uk)\operatorname{Im}\phi$, this is what \texttt{lewis\_call\_states} evaluates.
+The kernel is computed once per state and shared by all $J$ strikes of that state.
+
+\paragraph{Truncation (\texttt{\_lewis\_pmax}).} Same probe idea with 48 probes \texttt{LEWIS\_PROBE}, test $|\phi|/(u^2+\frac14)>\texttt{LEWIS\_TOL}=10^{-13}$,
+$p_{\max}=1.5\times$(next probe after the last significant one), clipped to $[\texttt{LEWIS\_P\_FLOOR},\texttt{LEWIS\_P\_CAP}]=[30,10^5]$.
+
+\paragraph{Panels (\texttt{\_panel\_nodes}).} Panel edges are $p_{\max}(i/n_{\text{panels}})^2$, $i=0..n_{\text{panels}}$ (narrow near $u=0$ where the kernel varies fastest, wide in the tail);
+inside each panel a $\texttt{PANEL\_NODES}=32$ node Gauss--Legendre rule is used.
+
+\paragraph{Resolution tiers (\texttt{lewis\_call\_states}).} Each state needs $n_{\text{need}}=\lceil |k|_{\max}\,p_{\max}/\texttt{OSC\_PER\_PANEL}\rceil$ panels, with
+$|k|_{\max}=\max(\max_j|k_j|,10^{-3})$ and \texttt{OSC\_PER\_PANEL}$=20$ rad (limits $\cos/\sin$ oscillation per panel).
+The state is assigned the smallest tier in \texttt{TIER\_PANELS}$=(8,32,128,512)$ panels (256 to 16384 nodes) with at least $n_{\text{need}}$ panels;
+states needing more are flagged \texttt{unresolved} (priced with the finest tier, but truncated and not to be trusted).
+Work is processed in chunks so that the $(n,J,\text{nodes})$ array has about \texttt{\_MAX\_BLOCK\_ELEMS}$=4\cdot10^6$ elements.
+Requirements: $v\ge0$, $\tau>0$, $\xi>0$, $|\rho|<1$.
+
+\paragraph{Wrappers.}
+\texttt{heston\_call\_surface}: one parameter set, $D$ dates $\times$ $M$ maturities $\times$ $J$ strikes, returns $(C/S,\text{tier},\text{unresolved})$; the $D\cdot M$ states are flattened date-major.
+\texttt{lewis\_call}: un-normalised price $S\cdot C/S$ for broadcast $(S,K,v,\tau)$, using $k=\ln(K/S)-r\tau$.
+
+\subsection*{Smoke tests (\texttt{\_\_main\_\_})}
+They exercise the v1 pricer only: reproduction of Gao--Hyndman Table 4.1 ($S=100$, $r=0.03$, $v=0.1$, $\rho=-0.8$, $\kappa=3$, $\theta=0.1$, $\xi=0.25$, $T=1$, $\Lambda=1$ so
+$\bar\kappa=\kappa+\xi\Lambda=3.25$, $\bar\theta=\kappa\theta/\bar\kappa$; expected calls $25.77840,\,13.45893,\,5.97889$ for $K=80,100,120$), a node-doubling check, put--call parity, and a $\tau\times K$ grid.
+
+% ======================================================================
+\section{\texorpdfstring{\texttt{mc\_pricer.py}}{mc\_pricer.py}}
+
+An independent second labeller: nested Monte Carlo on the GPU (\texttt{torch}, float32; CPU if no CUDA).
+For each observation date the starting state is $(S=1,\,v=v_t)$ and $N$ risk-neutral paths are simulated up to the longest maturity with the same full-truncation Euler step as the main simulator
+(with $x=\ln(S/S_t)$ started at $0$):
+\begin{align*}
+  x &\leftarrow x+\bigl(r-\tfrac12 v^+\bigr)\Delta t+\sqrt{v^+}\,\Delta W^S,\\
+  v &\leftarrow v+\kappa(\theta-v^+)\Delta t+\xi\sqrt{v^+}\,\Delta W^v,\qquad
+  \Delta W^v=\sqrt{\Delta t}\,(\rho Z_0+\sqrt{1-\rho^2}Z_1).
+\end{align*}
+\texttt{mc\_price\_surface} returns, for ratio $R_{m,j}=K_{m,j}/S_t$,
+\[
+  \frac{C}{S_t}\approx e^{-r\tau_m}\,\frac1h\sum_{p=1}^{h}\tfrac12\bigl[(e^{x^{(p)}_{\tau_m}}-R_{m,j})^++(e^{x^{(p+h)}_{\tau_m}}-R_{m,j})^+\bigr],
+\]
+with $N=\texttt{n\_paths}=2h$ paths (default 2048); paths $p$ and $p+h$ use shocks $z$ and $-z$ (antithetic). Standard error:
+$\mathrm{se}=e^{-r\tau_m}\,\mathrm{std}(\text{pair averages})/\sqrt h$ (the torch default sample standard deviation, computed over pairs). All contracts of a date share the same paths (common random numbers).
+\texttt{n\_paths} must be an even integer $\ge2$ (\texttt{ValueError} otherwise). The \texttt{params\_row} entry $v_0$ is unused.
+
+\paragraph{Numerical choices.}
+\begin{itemize}
+  \item The time grid is piecewise uniform with one segment per maturity: segment length $\ell=\tau_m-\tau_{m-1}$ gets $n=\max(1,\lceil \ell\cdot\texttt{steps\_per\_year}-10^{-9}\rceil)$ steps of size $\ell/n$, so each maturity lands exactly on a step. Default \texttt{steps\_per\_year}$=252$.
+  \item \texttt{make\_generator} gives a seeded \texttt{torch.Generator} on the compute device; \texttt{default\_device} selects CUDA if available.
+  \item Euler bias grows as the Feller ratio $2\kappa\theta/\xi^2$ falls, so coarse \texttt{steps\_per\_year} makes Monte Carlo and Fourier prices differ there by construction (module comment).
+  \item CUDA must not be used from forked workers, hence \texttt{dataset.generate\_dataset} runs this labeller in the main process.
+\end{itemize}
+
+% ======================================================================
+\section{\texorpdfstring{\texttt{dataset.py}}{dataset.py}}
+
+\subsection*{What is generated}
+For every sampled parameter row one underlying path is simulated (\texttt{euler\_maruyama\_sim}), every \texttt{steps\_per\_obs}-th Euler point ($4$, i.e.\ daily) is kept, and on every kept date a fixed grid of freshly issued calls is priced:
+\[
+  \texttt{surface}[s,t,m,j]=\frac{C(t,S_t,v_t;K_{t,m,j},\tau_m)}{S_t},\qquad
+  \frac{K_{t,m,j}}{S_t}=e^{r\tau_m}\exp\bigl(z_j\sigma_{\mathrm{ref}}\sqrt{\tau_m}\bigr).
+\]
+Call prices are homogeneous of degree one in $(S,K)$, so the normalised surface depends only on $(v_t,\text{parameters},r)$; $S_t$ is stored separately.
+Observation times are $t_i=i\cdot\texttt{steps\_per\_obs}/\texttt{steps\_per\_year}$; with the defaults (horizon $3$ years, $3024$ Euler steps) there are $n_{\mathrm{obs}}=757$ dates.
+\texttt{DatasetConfig} stores the run configuration (defaults: horizon $3.0$, \texttt{steps\_per\_year}$=1008$, \texttt{steps\_per\_obs}$=4$, $S_0=1$, $r=0$,
+\texttt{min\_feller\_ratio}$=0.1$, \texttt{seed}$=0$, \texttt{chunk\_size}$=40$, labeller \texttt{"fourier"}, \texttt{mc\_paths}$=2048$, \texttt{mc\_steps\_per\_year}$=252$).
+
+\subsection*{Prior restriction (\texttt{feller\_ratio}, \texttt{sample\_parameters\_min\_feller})}
+Feller ratio $2\kappa\theta/\xi^2$. Prior draws are restricted to ratio $\ge$ \texttt{min\_ratio} by rejection: candidates $2\cdot\text{shortfall}+16$ at a time are drawn from the truncated prior and those below the floor are discarded.
+\texttt{min\_ratio}$\le0$ is the unrestricted prior, $1$ is strict Feller. The restriction is a hard indicator multiplied into the prior, so any likelihood-based baseline must apply the same constraint.
+The reason, given in the docstring: the Fourier pricer fails only for strongly Feller-violated parameters with near-zero variance (ratio below about $0.1$).
+
+\subsection*{Strikes and surface (\texttt{strike\_ratio}, \texttt{log\_forward\_moneyness}, \texttt{price\_surface})}
+\texttt{strike\_ratio}$(r)$ calls \texttt{make\_strike\_grid} with $S_0=1$, drift $r$, giving $K/S_t$ of shape $(6,7)$.
+\texttt{log\_forward\_moneyness} returns $k=\ln(K/S)-r\tau=z\sigma_{\mathrm{ref}}\sqrt\tau$.
+\texttt{price\_surface} calls the v2 pricer \texttt{heston\_call\_surface} with the date variances \texttt{v\_daily} and returns the surface and the boolean \texttt{unresolved} flags (the tier array is dropped).
+
+\subsection*{No-arbitrage check (\texttt{arbitrage\_violation})}
+For each state, with $\bar K=K/F=e^k$ and normalised prices $c=C/S$, the worst of the following breaches over the $(\tau,K)$ grid is returned (0 means none):
+\begin{itemize}
+  \item bounds: $\max(1-\bar K,0)\le c\le1$;
+  \item monotonicity: $c$ non-increasing in strike (any positive forward difference is a breach);
+  \item convexity in strike: $c_j\le \dfrac{c_{j-1}\,\Delta K_{j}+c_{j+1}\,\Delta K_{j-1}}{\Delta K_j+\Delta K_{j-1}}$ for interior $j$ (chord on the non-uniform strike spacing).
+\end{itemize}
+Non-finite prices give $+\infty$.
+
+\subsection*{Labellers and validity (\texttt{\_simulate\_and\_price})}
+\begin{itemize}
+  \item \texttt{"fourier"}: exact Heston price (noise free). \texttt{valid} $=(\text{violation}\le\texttt{VALID\_TOL}=10^{-6})\ \wedge\ \lnot\,\text{unresolved}$, where \texttt{unresolved} is true if any maturity of the date is unresolved.
+  \item \texttt{"mc"}: \texttt{mc\_price\_surface} per sample; the standard error is stored; \texttt{valid} only means all prices of the state are finite.
+\end{itemize}
+Invalid entries are kept and flagged, not repaired.
+Simulator and labeller use separate random streams: the \texttt{numpy} generator is \texttt{default\_rng(seed\_seq)} (prior draws then path increments), and the torch generator for ``mc'' is seeded with
+\texttt{seed\_seq.generate\_state(1, uint64)[0] mod $2^{62}$}, so the same seed, chunk size and Feller floor give identical $(S_t,v_t)$ under both labellers.
+
+\subsection*{Writer and reader (\texttt{generate\_dataset}, \texttt{load\_dataset})}
+Samples are split into chunks of \texttt{chunk\_size} (plus a smaller remainder); chunk $k$ uses the child seed $k$ of \texttt{SeedSequence(seed).spawn(\dots)}, so results do not depend on the number of workers
+(Fourier chunks may run in a \texttt{ProcessPoolExecutor}; \texttt{"mc"} requires \texttt{n\_workers}$=1$). Arrays are written to memory-mapped \texttt{.npy} files.
+Checks: horizon must be an integer number of Euler steps and of observation intervals, \texttt{n\_samples}, \texttt{chunk\_size} positive, labeller in $\{$fourier, mc$\}$.
+Layout (\texttt{SCHEMA\_VERSION}$=1$):
+\texttt{parameters} $(n,5)$ f64; \texttt{S\_daily}, \texttt{v\_daily} $(n,n_{\mathrm{obs}})$ f32; \texttt{surface} (and \texttt{surface\_se} for mc) $(n,n_{\mathrm{obs}},6,7)$ f32;
+\texttt{valid} $(n,n_{\mathrm{obs}})$ bool; \texttt{time\_obs} $(n_{\mathrm{obs}})$ f64; \texttt{strike\_ratio} $(6,7)$ f64; \texttt{meta.json} (config, prior ranges, maturities, $z$-grid, git commit, summary statistics such as the valid fraction,
+fraction of Feller-violating draws, minimum observed Feller ratio, fraction of zero variances).
+\texttt{load\_dataset} memory-maps the arrays and rejects a mismatching schema version. The command-line interface exposes \texttt{--n-samples}, \texttt{--out}, \texttt{--workers}, \texttt{--seed}, \texttt{--min-feller-ratio}, \texttt{--chunk-size}, \texttt{--labeller}, \texttt{--mc-paths}, \texttt{--mc-steps-per-year}.
+
+% ======================================================================
+\section{\texorpdfstring{\texttt{otfm\_core.py}}{otfm\_core.py}}
+
+\subsection*{Problem and method}
+For every simulated economy the data are $\theta=(v_0,\kappa,\theta,\xi,\rho)$, the daily spot path $S_{0..T-1}$ and the surfaces $C/S_t$ of shape $(T,6,7)$ ($T=757$ for the default dataset).
+The goal is the posterior $p(\theta\mid\hat S,\hat C)$ where hats mean noisy observations. The latent $v_t$ is deliberately not given to the network.
+The method is conditional flow matching with the straight optimal-transport path of Lipman et al.\ (arXiv:2210.02747, eqs.\ 22 and 23). In transformed coordinates $x\in\mathbb R^5$,
+with $x_0\sim N(0,I)$, target $x_1$ and $t\sim U[0,1]$:
+\begin{align*}
+  x_t &= \bigl(1-(1-\sigma_{\min})t\bigr)x_0+t\,x_1, & u_t &= x_1-(1-\sigma_{\min})x_0,\\
+  L(\varphi) &= \mathbb E_{t,(\theta,\mathrm{obs}),x_0}\bigl\|v_\varphi(t,x_t,\mathrm{obs})-u_t\bigr\|^2 .
+\end{align*}
+Samples are obtained by integrating $dx/dt=v_\varphi(t,x,\mathrm{obs})$ from $x(0)\sim N(0,I)$ to $t=1$ and mapping back to physical parameters.
+The minibatch OT coupling of Tong et al.\ is \emph{not} included. The module docstring lists open points from the supervisor's notes: the base scale ``$x_0:=\sigma_{\text{noise}}$'' is implemented as $x_0\sim N(0,I)$ with $\sigma_{\min}$ as terminal noise;
+spot noise is relative rather than additive; the code is single-asset ($d=1$); the Gaussian log-likelihood is never evaluated by OTFM.
+
+\subsection*{Parameter transform (\texttt{BoundedParameterTransform})}
+With prior bounds $(l,u)$ per component (from \texttt{PARAM\_RANGES} via \texttt{DEFAULT\_LOWER\_BOUNDS}/\texttt{DEFAULT\_UPPER\_BOUNDS}):
+\[
+  z=\operatorname{clip}\Bigl(\frac{\theta-l}{u-l},\varepsilon,1-\varepsilon\Bigr),\quad
+  x=\frac{\operatorname{logit}(z)-m}{s},\qquad
+  \theta=l+(u-l)\,\sigma\bigl(sx+m\bigr),
+\]
+where $\varepsilon=10^{-6}$ and $\sigma$ is the logistic sigmoid. $m,s$ are the mean and standard deviation of the logit-transformed \emph{training} parameters (\texttt{fit}; $s$ clamped from below at $10^{-6}$);
+\texttt{forward} computes $x$ and \texttt{inverse} computes $\theta$, which always lies inside the prior box.
+Measured on the 10k dataset (docstring): after the logit the coordinates have standard deviation 1.7--1.9; a log-then-logit variant was no better.
+
+\subsection*{Observation noise (\texttt{ObservationNoise}, \texttt{add\_observation\_noise})}
+With $\varepsilon\sim N(0,1)$ independent across dates, cells and samples:
+\[
+  \hat S=S\,e^{\sigma_S\varepsilon},\qquad \widehat{(C/S)}=C/S+\sigma_C\,\varepsilon .
+\]
+Spot noise is relative (keeps $S>0$; spot levels in the dataset span $8\cdot10^{-6}$ to $20$). Surface noise is additive and \emph{not} clamped at zero (Gaussian likelihood of the notes). Defaults $\sigma_S=\sigma_C=0$ in the class; negative values raise \texttt{ValueError}.
+$S_0$ is also noisy. It is intended to be called with fresh randomness on every training batch; a seeded generator gives a reproducible validation set.
+
+\subsection*{Normalisation (\texttt{ObservationStatistics}, \texttt{fit\_observation\_statistics}, \texttt{build\_condition\_tensor})}
+Statistics are fitted on clean training data. Log-spot: $\ell=\ln(S_t/S_0)$, one scalar mean and standard deviation over all paths and dates (float64, std clamped at $10^{-6}$).
+Surface: per-cell mean $\bar c_{mj}$ and unbiased standard deviation over valid $(\text{sample},\text{date})$ surfaces only, accumulated in float64 in blocks of \texttt{chunk\_size}$=512$ samples via $\sum c$ and $\sum c^2$
+($\operatorname{Var}=(\overline{c^2}-\bar c^2)^+\,n/(n-1)$; at least two valid surfaces required).
+The condition tensor for a batch has shape $(B,\,1+MK+2,\,T)=(B,45,T)$ with channels: standardised $\ell_t$; $MK=42$ standardised price cells; validity indicator; observation time mapped linearly to $[-1,1]$.
+If \texttt{compress} is true, $\operatorname{asinh}$ is applied to the standardised log-spot and prices (off by default; a 150-epoch ablation on the 10k dataset showed no measurable difference, validation loss 0.266 vs.\ 0.277).
+Invalid surfaces are zeroed after normalisation and flagged in the validity channel.
+
+\subsection*{Network (\texttt{ResidualTemporalBlock}, \texttt{FinancialConditionEncoder}, \texttt{TimeEmbedding}, \texttt{ConditionalVectorField})}
+\begin{itemize}
+  \item \texttt{ResidualTemporalBlock}: $y=\mathrm{conv}_3(\mathrm{SiLU}(\mathrm{conv}_5(x)))+\mathrm{skip}(x)$, skip being the identity or a $1\times1$ convolution.
+  \item \texttt{FinancialConditionEncoder}: $\mathrm{conv}_7$(width 64) $\to$ SiLU $\to$ blocks with channel/stride $(64,1),(128,2),(128,2),(256,2),(256,2)$, shortening $T$ by a factor $16$ ($757\to48$); mean and max pooling over time
+  (optionally also first and last positions, \texttt{edge\_features}; no measurable gain in the ablation, off by default); MLP to a context vector of size 128.
+  \item \texttt{TimeEmbedding}: flow time $t$, frequencies log-spaced from $1$ to $1000$ cycles, features $[\sin(2\pi f t),\cos(2\pi f t)]$ (dimension 32).
+  \item \texttt{ConditionalVectorField}: MLP on $[x,\text{time features},\text{context}]$ with three hidden layers of width 256 and SiLU, output dimension 5. The context is encoded once (\texttt{encode\_condition}) and reused at every ODE step (\texttt{velocity\_from\_context}).
+\end{itemize}
+
+\subsection*{Loss and update (\texttt{otfm\_loss}, \texttt{training\_step})}
+\texttt{otfm\_loss} draws $x_0\sim N(0,I)$ and $t\sim U[0,1]$ per row, builds $x_t$ and $u_t$ as above and returns the mean of squared errors over batch and coordinates (hence the standardisation). Requires $\sigma_{\min}\in[0,1)$.
+\texttt{training\_step}: transform parameters, loss, backward, global gradient-norm clipping at \texttt{gradient\_clip}$=5$ (practical, not part of the algorithm), optimiser step.
+
+\subsection*{Sampling (\texttt{\_integrate\_rk4}, \texttt{sample\_posterior}, \texttt{sample\_posterior\_many})}
+Classical RK4 on $[0,1]$ with equal steps $\Delta t=1/n_{\text{steps}}$; four velocity calls per step. \texttt{sample\_posterior}: one observation, \texttt{number\_of\_steps}$=100$ by default, context expanded across particles;
+\texttt{sample\_posterior\_many}: batch of observations, default $50$ steps, returns $(B,n_{\text{samples}},5)$. Output is passed through \texttt{inverse}, hence inside the prior box.
+The Feller floor of the dataset prior is not enforced by the sampler (the flow learns it from data).
+
+% ======================================================================
+\section{\texorpdfstring{\texttt{otfm\_train.py}}{otfm\_train.py}}
+
+Connects the algorithm to the dataset: dataset directory $\to$ tensors $\to$ fixed split $\to$ fresh observation noise per batch $\to$ OTFM training with EMA weights $\to$ checkpoint $\to$ calibration diagnostics.
+
+\subsection*{Configuration and data}
+\texttt{TrainConfig} defaults: spot and surface noise $10^{-3}$, validation and test fractions $0.1$, \texttt{split\_seed}$=0$, $60$ epochs, batch $256$, learning rate $5\cdot10^{-4}$, $200$ warm-up steps,
+$\sigma_{\min}=0$, clip $5$, EMA decay $0.999$, \texttt{seed}$=0$, encoder width $64$, context $128$, hidden $256$, evaluation: $500$ observations, $500$ samples, $50$ steps.
+\texttt{load\_tensors} loads parameters, spot, surfaces, validity flags and observation times (not the latent variance), checks the parameter order and reads the dataset's \texttt{min\_feller\_ratio} (default $0$ if absent).
+\texttt{make\_splits}: a seeded permutation (\texttt{default\_rng(seed)}) with $n_{\text{test}}=\mathrm{round}(n f_{\text{test}})$, $n_{\text{val}}=\mathrm{round}(n f_{\text{val}})$, rest for training
+(rows are independent draws, so a random split is valid). \texttt{make\_condition}: noise (\texttt{add\_observation\_noise}) then \texttt{build\_condition\_tensor}.
+
+\subsection*{Optimisation (\texttt{fit})}
+Preprocessing (parameter transform, observation statistics) is fitted on the training split only. Optimiser Adam. Learning-rate multiplier per optimiser step $n$ (\texttt{lr\_scale}):
+\[
+  \eta_n/\eta_0=\begin{cases}(n+1)/n_{\mathrm{warm}}, & n<n_{\mathrm{warm}},\\[2pt]
+  0.05+0.95\cdot\tfrac12\bigl(1+\cos(\pi p_n)\bigr),& p_n=\dfrac{n-n_{\mathrm{warm}}}{\max(1,N_{\mathrm{tot}}-n_{\mathrm{warm}})},\end{cases}
+\]
+(linear warm-up, cosine decay to $5\%$). Each epoch reshuffles the training rows; a trailing batch of a single row is skipped; noise is fresh every step.
+\texttt{ExponentialMovingAverage}: $\text{shadow}\leftarrow d_n\,\text{shadow}+(1-d_n)\,\text{weights}$ with $d_n=\min\bigl(0.999,\tfrac{1+n}{10+n}\bigr)$; integer state entries are copied.
+After each epoch the EMA weights are scored by \texttt{validation\_loss} (OTFM loss with fixed noise generator seed $12345$ and fixed global RNG seed $54321$ for $x_0,t$, batches of $512$);
+the best-validation checkpoint is saved as \texttt{otfm.pt}, the final one as \texttt{otfm\_last.pt}. Checkpoints (\texttt{save\_checkpoint}, \texttt{load\_checkpoint}) hold EMA weights, model arguments, parameter transform, observation statistics, config, splits and history.
+
+\subsection*{Diagnostics (\texttt{evaluate}, \texttt{format\_evaluation}, \texttt{evaluate\_checkpoint})}
+For each held-out economy $n$ and parameter $j$, $n_{\text{samples}}$ posterior samples are drawn (RK4, $n_{\text{steps}}$ steps, seed $7$, chunks of $50$ economies). With truth $\theta_{nj}$:
+\begin{itemize}
+  \item rank $R_{nj}=$ fraction of samples below the truth (simulation-based calibration, Talts et al.\ 2018); uniform on $[0,1]$ if calibrated;
+  \item \texttt{coverage50}: share with $|R-\tfrac12|\le0.25$; \texttt{coverage90}: share with $|R-\tfrac12|\le0.45$;
+  \item \texttt{rank\_ks}: $\max_g|\hat F_R(g)-g|$ on a grid of 201 points in $[0,1]$;
+  \item \texttt{rmse} of the posterior mean, \texttt{rel\_rmse} $=$ rmse$/\mathrm{sd}_{\text{prior}}$ (prior sd = standard deviation of the training parameters), \texttt{contraction} $=$ mean posterior sd $/\ \mathrm{sd}_{\text{prior}}$,
+  \texttt{r2} $=1-\mathrm{MSE}/\operatorname{Var}(\text{truth})$ over the evaluated economies;
+  \item \texttt{feller\_violation}: share of posterior samples with $2\kappa\theta/\xi^2$ below the dataset's Feller floor.
+\end{itemize}
+The command line (\texttt{main}) trains unless \texttt{--eval-only}, evaluates the saved checkpoint and writes \texttt{metrics.json}; it exposes only a subset of \texttt{TrainConfig} (epochs, batch size, learning rate, noise scales, $\sigma_{\min}$, \texttt{max-train-samples}, \texttt{edge-features}, \texttt{compress}, seed, device).
+
+% ======================================================================
+\section{\texorpdfstring{\texttt{two\_heston\_samples.ipynb}}{two\_heston\_samples.ipynb}}
+
+An educational notebook ("MA52109 micro-project") that draws two Heston parameter vectors and simulates one $(S_t,v_t)$ history for each. It prices no options.
+It imports from a package \texttt{heston\_micro} (\texttt{PARAM\_NAMES}, \texttt{PARAM\_RANGES}, \texttt{make\_prior\_spec}, \texttt{sample\_parameters}, \texttt{make\_euler\_grid}, \texttt{simulate\_heston\_paths}, \texttt{HestonSample}, \texttt{generate\_samples}, \dots) and from \texttt{heston\_micro.visualisations}.
+% TODO: check: heston_micro is not in this repository; the notebook does not import the legacy modules, so its numerical details cannot be verified against them.
+\begin{itemize}
+  \item Settings: seed $42$, two samples from the truncated prior (same construction as above: $\mu=\tfrac{a+b}2$, $\sigma=\tfrac{b-a}2$, normal truncated to $[\mu-\sigma,\mu+\sigma]$), maturities $(0.25,0.5,1)$, $1000$ steps per year ($\Delta t=10^{-3}$, $1001$ grid points, maturity indices $250,500,1000$), $S_0=1$, drift $0$.
+  \item Scheme described in the notebook: log-price and raw variance advanced together with one shared normal draw for correlation $\rho$, using the old nonnegative variance in both updates (full truncation); returned variance is $\max(v,0)$.
+  \item Outputs: line plots of $S$ and $v$ (dashed line at $\theta$), histograms of one-step log returns $\ln S_{t+1}-\ln S_t$, price--variance scatter coloured by time, drawdown $1-S_t/\max_{s\le t}S_s$, and a summary table (terminal $S$, log return, mean variance, max drawdown).
+  \item Checks: reproducibility with the same seed, and the deterministic limit $(v_0,\kappa,\theta,\xi,\rho)=(0,1,0,0,0)$ with drift $0.03$ giving $S_t=\exp(0.03\,t)$ and zero variance.
+\end{itemize}
+
+\end{document}

@@ -1,4 +1,23 @@
-"""Synthetic data generation for the Heston model."""
+"""Synthetic data generation for the Heston model: prior, grids, path simulation.
+
+Pipeline position: first step. This module draws Heston parameters from the
+truncated prior and simulates the underlying (S_t, v_t) paths with a
+full-truncation Euler-Maruyama scheme under the risk-neutral measure:
+
+    dS = drift * S dt + sqrt(v) * S dW_S
+    dv = kappa (theta - v) dt + xi sqrt(v) dW_v,    corr(dW_S, dW_v) = rho
+
+It does not price options (see `data_generation_options`); `dataset` combines
+the two.
+
+Main contents:
+    PARAM_NAMES, PARAM_RANGES, LOG_PARAMS: parameter order and prior bounds.
+    MATURITIES, Z_GRID: option grid (6 maturities x 7 standardised strikes).
+    make_prior_spec, sample_parameters: prior (truncated Gaussian in phi-space).
+    make_strike_grid: strikes K / S_0 on the (maturity, z) grid.
+    make_euler_grid, correlated_increments, und_and_var_step,
+    euler_maruyama_sim: the simulator.
+"""
 
 from dataclasses import dataclass
 import numpy as np
@@ -25,6 +44,7 @@ PARAM_RANGES = {
 }
 
 
+# Positive parameters that get a log transform in the prior (rho does not).
 LOG_PARAMS = [
     "v_0",
     "kappa",
@@ -33,14 +53,15 @@ LOG_PARAMS = [
 ]
 
 TRADING_DAYS = 252
-STEPS_PER_DAY = 4
-STEPS_PER_YEAR = TRADING_DAYS * STEPS_PER_DAY
-RESIDUAL_DECAY = 0.45
+STEPS_PER_DAY = 4                                   # Euler sub-steps per trading day
+STEPS_PER_YEAR = TRADING_DAYS * STEPS_PER_DAY       # 1008 => dt = 1/1008 years
+RESIDUAL_DECAY = 0.45                               # currently unused in this module
 
 
 # ======================================================================
 # defining the maturity grid
 # ======================================================================
+# Option maturities tau in years (about 2.5 weeks to 2 years).
 MATURITIES = np.array([
     0.05,
     0.10,
@@ -51,6 +72,8 @@ MATURITIES = np.array([
 ], dtype=float)
 
 
+# Standardised moneyness z: strike = forward * exp(z * sigma_ref * sqrt(tau)),
+# i.e. z counts "reference standard deviations" of the log-price over tau.
 Z_GRID = np.array([
     -2.0,
     -1.25,
@@ -84,7 +107,17 @@ def make_prior_spec(
     log_params: list[str] = LOG_PARAMS,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Construct prior specifications from physical parameter bounds.
-    
+
+    Args:
+        ranges: parameter name -> (lo, hi) in physical units; dict order
+            fixes the row order of the outputs (v_0, kappa, theta, xi, rho).
+        log_params: names whose bounds are log-transformed before use.
+
+    Returns:
+        transformed_bounds: (5, 2) array of (lo, hi) in phi-space (log for
+            the positive parameters, unchanged for rho).
+        norm_params: (5, 2) array of (mu, sigma) of the Gaussian in phi-space.
+
     Positive parameters
     -------------------
 
@@ -136,29 +169,11 @@ def make_prior_spec(
 
     Returns
     -------
-    prior_spec : dict
-
-        Dictionary containing, for each parameter:
-
-            mu
-            sigma
-            transform
-            lower
-            upper
-
-        Example:
-
-            PRIOR_SPEC["v_0"]
-
-        returns something of the form
-
-            {
-                "mu": ...,
-                "sigma": ...,
-                "transform": "log",
-                "lower": 0.05,
-                "upper": 0.50,
-            }
+    (transformed_bounds, norm_params) : tuple of two (5, 2) float arrays,
+        as described under Args above. Row i belongs to the i-th key of
+        `ranges`; column 0 is lo / mu and column 1 is hi / sigma. (An earlier
+        version returned a dict with mu, sigma, transform, lower, upper per
+        parameter; that is no longer the case.)
     """
 
     names = list(ranges)
@@ -168,7 +183,7 @@ def make_prior_spec(
     log_bool_mask = np.array([name in log_params for name in names])
 
     #making the bounds into array
-    #(5,2) : 
+    #(5,2) : one (lo, hi) row per parameter
     bounds = np.array(
         [ranges[name] for name in names],
         dtype=float,
@@ -180,6 +195,7 @@ def make_prior_spec(
     lo = transformed_bounds[:, 0]
     hi  = transformed_bounds[:, 1]
 
+    # lo/hi sit at mu -/+ sigma, so solve the two equations for mu and sigma.
     mu = (lo + hi) / 2
     sigma = (hi - lo) / 2
 
@@ -201,13 +217,31 @@ def make_strike_grid(
     norm_params: np.ndarray | None = None,
     S_0: np.float64 = np.float64(1.0),
     drift: np.float64 = np.float64(0.0),
-)-> np.ndarray:    
+)-> np.ndarray:
+    """Strike grid K on the (maturity x z) grid, for a fixed spot.
+
+    Formula: K[m, j] = S_0 * exp(drift * T_m) * exp(z_j * sigma_ref * sqrt(T_m)),
+    i.e. the forward price times a lognormal-style moneyness factor, where
+    sigma_ref = sqrt(v_0 prior centre) is a fixed reference volatility.
+
+    Args:
+        maturities: (M,) maturities in years.
+        z_grid: (J,) standardised moneyness values.
+        norm_params: (5, 2) prior (mu, sigma) from `make_prior_spec`; only
+            the v_0 mean is used. Defaults to the project prior.
+        S_0: spot the strikes are scaled by (1.0 gives the ratio K / S_0).
+        drift: risk-free rate r (forward = S_0 * exp(r * T)).
+
+    Returns:
+        (M, J) array of strikes.
+    """
     if norm_params is None:
         norm_params = make_prior_spec()[1]
 
 
+    # mu of v_0 is in log space, so exp() gives the geometric centre of the v_0 range.
     v0_centre = np.exp(norm_params[0,0])
-    sigma_ref = np.sqrt(v0_centre)
+    sigma_ref = np.sqrt(v0_centre)              # reference vol = sqrt(variance)
 
 
     T = maturities[:, None]                             #shape (6,1)
@@ -231,6 +265,11 @@ def make_euler_grid(
     """
     Construct the Euler-Maruyama time grid.
 
+    Args:
+        horizon: total simulated time in years; horizon * steps_per_year must
+            be a whole number (else ValueError).
+        steps_per_year: Euler steps per year (default 1008).
+
     Returns
     -------
     time_grid:
@@ -244,6 +283,7 @@ def make_euler_grid(
 
     n_steps_float = horizon * steps_per_year
     n_steps = int(round(n_steps_float))
+    # Tolerance absorbs floating-point error such as 0.25 * 1008 = 252.00000000000003.
     if abs(n_steps_float - n_steps) > 1e-8:
         raise ValueError("horizon is not a whole number of steps")
 
@@ -306,16 +346,20 @@ def correlated_increments(
     The stated moments and correlation describe the distribution.
     A finite sample will only approximate them.
     """
+    # Two independent standard normals per path: column 0 drives S, column 1 is
+    # the independent part of the variance shock.
     z = rng.standard_normal((n_paths, 2))   #n x 2
 
     sqrt_dt = np.sqrt(dt)
-    
-    dW_S = sqrt_dt * z[:, 0]    #n x 1
+
+    dW_S = sqrt_dt * z[:, 0]    #n x 1  (shape is really (n_paths,))
 
     #make sure that rho is between -1 and 1.
     if not np.all((rho >= -1.0) & (rho <= 1.0)):
         raise ValueError("Every rho value must be between -1 and 1.")
 
+    # Cholesky mixing: dW_v = sqrt(dt) * (rho z0 + sqrt(1 - rho^2) z1) has variance dt
+    # and covariance rho*dt with dW_S. rho may be a scalar or an (n_paths,) array.
     dW_v = sqrt_dt * (
         rho * z[:, 0]
         + np.sqrt(1.0 - rho ** 2) * z[:, 1]
@@ -420,15 +464,17 @@ def sample_parameters(
 
     # Truncated normal at +/- 1 sigma via rejection, not clipping:
     # clipping would pile artificial mass on the bounds.
-    z = rng.standard_normal((n_samples, len(names)))
+    z = rng.standard_normal((n_samples, len(names)))        # (n_samples, 5) standard normals
     rejected = np.abs(z) > 1.0
     while np.any(rejected):
+        # Redraw only the rejected entries until all lie in [-1, 1].
         z[rejected] = rng.standard_normal(np.count_nonzero(rejected))
         rejected = np.abs(z) > 1.0
 
+    # phi = mu + sigma * z, with |z| <= 1, so phi lies inside the (transformed) bounds.
     phi = norm_params[:, 0] + norm_params[:, 1] * z
     parameters = phi.copy()
-    parameters[:, log_mask] = np.exp(parameters[:, log_mask])
+    parameters[:, log_mask] = np.exp(parameters[:, log_mask])   # back to physical units
 
     return parameters
 
@@ -440,6 +486,31 @@ def euler_maruyama_sim(
     S_0: float  = 1.0, 
     drift: float  = 0.0,
 ) -> tuple[np.ndarray, np.ndarray]:
+    """
+    Simulate full Heston paths with full-truncation Euler-Maruyama.
+
+    Every row of `parameters` is an independent economy with its own
+    (v_0, kappa, theta, xi, rho); all rows advance together, vectorised
+    over paths, one time step per loop iteration.
+
+    Args:
+        parameters: (n_paths, 5) physical parameters, columns v_0, kappa,
+            theta, xi, rho. v_0, kappa, theta, xi must be >= 0, |rho| <= 1.
+        time_grid: (n_times,) increasing times in years, starting at 0 with
+            uniform steps (see `make_euler_grid`).
+        rng: NumPy generator; the only source of randomness.
+        S_0: initial spot, the same for all paths.
+        drift: risk-neutral drift of the price (r - q).
+
+    Returns:
+        prices: (n_paths, n_times) spot S_t, prices[:, 0] = S_0.
+        variances: (n_paths, n_times) variance v_t, floored at 0 when stored.
+
+    Raises:
+        ValueError: on malformed parameters or time grid.
+        FloatingPointError: if any price or variance is non-finite or a
+            price is non-positive.
+    """
     # --------------------------------------------------------------
     # Validate assumptions prior to the run
     # --------------------------------------------------------------
@@ -459,12 +530,12 @@ def euler_maruyama_sim(
         raise ValueError("time_grid must have uniform positive steps.")
 
     # --------------------------------------------------------------
-    # Validate assumptions prior to the run
+    # Initial state (the stored copy of v_0 must not be modified in place)
     # --------------------------------------------------------------
     n_paths = parameters.shape[0]
-    v_0, kappa, theta, xi, rho = parameters.T
+    v_0, kappa, theta, xi, rho = parameters.T       # each (n_paths,)
 
-    x = np.full(n_paths, np.log(S_0))
+    x = np.full(n_paths, np.log(S_0))               # simulate in log-price x = ln S
     v = v_0.copy()
 
     # --------------------------------------------------------------
@@ -484,11 +555,12 @@ def euler_maruyama_sim(
         dW_S, dW_v = correlated_increments(n_paths, dt, rho, rng)
         x, v = und_and_var_step(x, v, kappa, theta, xi, drift, dt, dW_S, dW_v)
         prices[:, step] = np.exp(x)
-        variances[:, step] = np.maximum(v, 0.0)
+        variances[:, step] = np.maximum(v, 0.0)   # store the floored variance; keep raw v as state
 
 
 
 
+    # Final sanity check: catches overflow/NaN from extreme parameters.
     if (
         not np.all(np.isfinite(prices))
         or np.any(prices <= 0)

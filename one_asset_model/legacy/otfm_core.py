@@ -7,7 +7,7 @@ datasets, splitting, training loops and evaluation live in ``otfm_train.py``.
 1. The inference problem
 =============================================================================
 
-For every simulated economy ``j`` the dataset (``methods/dataset.py``) holds
+For every simulated economy ``j`` the dataset (``one_asset_model/legacy/dataset.py``) holds
 
     theta_j  = (v_0, kappa, theta, xi, rho)      Heston parameters   (5,)
     S_j      = (S_0, ..., S_T)                   daily spot path     (T,)
@@ -134,7 +134,7 @@ from dataclasses import dataclass
 import torch
 from torch import Tensor, nn
 
-from methods.data_generation_underlying import PARAM_NAMES, PARAM_RANGES
+from one_asset_model.legacy.data_generation_underlying import PARAM_NAMES, PARAM_RANGES
 
 # One source of truth: the same names, order and bounds that generate the data.
 PARAMETER_NAMES = tuple(PARAM_NAMES)
@@ -179,6 +179,15 @@ class BoundedParameterTransform(nn.Module):
         std: Tensor,
         epsilon: float = 1e-6,
     ) -> None:
+        """Store bounds and standardisation constants.
+
+        Args:
+            lower, upper: (d,) physical prior bounds (upper > lower).
+            mean, std: (d,) mean and standard deviation of the logit-transformed
+                training parameters (std > 0); see ``fit``.
+            epsilon: clamp distance from the unit-interval ends, which keeps
+                the logit finite (logit(1e-6) is about -13.8).
+        """
         super().__init__()
         if lower.shape != upper.shape or lower.shape != mean.shape or lower.shape != std.shape:
             raise ValueError("lower, upper, mean and std must have identical shapes")
@@ -202,23 +211,43 @@ class BoundedParameterTransform(nn.Module):
         upper: Tensor,
         epsilon: float = 1e-6,
     ) -> BoundedParameterTransform:
-        """Fit the standardisation constants using training parameters only."""
-        unit = (training_parameters - lower) / (upper - lower)
+        """Fit the standardisation constants using training parameters only.
+
+        Args:
+            training_parameters: (N, d) physical parameters of the training split.
+            lower, upper: (d,) prior bounds.
+            epsilon: clamp distance from the bounds before the logit.
+
+        Returns:
+            A BoundedParameterTransform whose ``forward`` maps the training
+            parameters to zero mean and unit standard deviation per column.
+        """
+        unit = (training_parameters - lower) / (upper - lower)      # -> (0, 1)
         unit = unit.clamp(epsilon, 1.0 - epsilon)
-        unconstrained = torch.log(unit) - torch.log1p(-unit)
+        # log1p(-u) = log(1 - u), accurate for small u.
+        unconstrained = torch.log(unit) - torch.log1p(-unit)        # logit
         mean = unconstrained.mean(dim=0)
-        std = unconstrained.std(dim=0).clamp_min(1e-6)
+        std = unconstrained.std(dim=0).clamp_min(1e-6)              # guard against a constant column
         return BoundedParameterTransform(lower, upper, mean, std, epsilon)
 
     def forward(self, physical_parameters: Tensor) -> Tensor:
-        """Physical Heston parameters -> standardised flow coordinates."""
+        """Physical Heston parameters -> standardised flow coordinates.
+
+        Computes ((logit((theta - lower) / (upper - lower))) - mean) / std.
+        Input and output have shape (..., d).
+        """
         unit = (physical_parameters - self.lower) / (self.upper - self.lower)
         unit = unit.clamp(self.epsilon, 1.0 - self.epsilon)
         unconstrained = torch.log(unit) - torch.log1p(-unit)
         return (unconstrained - self.mean) / self.std
 
     def inverse(self, flow_coordinates: Tensor) -> Tensor:
-        """Standardised flow coordinates -> bounded physical parameters."""
+        """Standardised flow coordinates -> bounded physical parameters.
+
+        Undoes ``forward``: un-standardise, apply the sigmoid (the inverse of
+        the logit) and rescale to (lower, upper). Any real input lands strictly
+        inside the prior box. Shape (..., d) in and out.
+        """
         unconstrained = flow_coordinates * self.std + self.mean
         unit = torch.sigmoid(unconstrained)
         return self.lower + unit * (self.upper - self.lower)
@@ -314,6 +343,7 @@ class ObservationStatistics:
 
     @staticmethod
     def from_state(state: dict) -> ObservationStatistics:
+        """Rebuild the statistics from the dict produced by ``state``."""
         return ObservationStatistics(**state)
 
 
@@ -355,8 +385,8 @@ def fit_observation_statistics(
 
     # Log prices relative to the first observation remove the arbitrary price
     # level while retaining path information.
-    log_spot = torch.log(spot_paths / spot_paths[:, :1]).double()
-    log_spot_mean = log_spot.mean()
+    log_spot = torch.log(spot_paths / spot_paths[:, :1]).double()   # (N, T), float64 for accuracy
+    log_spot_mean = log_spot.mean()                                  # one scalar over all paths and dates
     log_spot_std = log_spot.std().clamp_min(1e-6)
 
     if valid is None:
@@ -368,6 +398,8 @@ def fit_observation_statistics(
     n_valid = 0
     total = torch.zeros(option_surfaces.shape[2:], dtype=torch.float64, device=option_surfaces.device)
     total_sq = torch.zeros_like(total)
+    # Streaming sums of x and x^2 per (maturity, strike) cell; boolean indexing keeps
+    # only valid (sample, date) surfaces and flattens them to (k, M, K).
     for lo in range(0, option_surfaces.shape[0], chunk_size):
         block = option_surfaces[lo : lo + chunk_size].double()
         chosen = block[valid[lo : lo + chunk_size]]  # (k, M, K)
@@ -378,6 +410,7 @@ def fit_observation_statistics(
         raise ValueError("fewer than two valid option surfaces were supplied")
 
     surface_mean = total / n_valid
+    # E[x^2] - E[x]^2, clamped at 0 against rounding, times n/(n-1) = unbiased variance.
     variance = (total_sq / n_valid - surface_mean.square()).clamp_min(0.0) * n_valid / (n_valid - 1)
     surface_std = variance.sqrt().clamp_min(1e-6)
 
@@ -412,6 +445,16 @@ def build_condition_tensor(
     The latent variance path is not included. Invalid surfaces are replaced by
     zeros after normalisation and flagged in the validity channel, so that
     unreliable Fourier or Monte Carlo values never reach the network.
+
+    Args:
+        spot_paths: (B, T) positive spots (possibly noisy).
+        option_surfaces: (B, T, M, K) normalised prices C / S_t.
+        observation_times: (T,) dates in years, increasing.
+        statistics: normalisation constants from ``fit_observation_statistics``.
+        valid: optional (B, T) bool mask of trustworthy pricing states.
+
+    Returns:
+        (B, 1 + M*K + 2, T) tensor, e.g. (B, 45, T) for a 6 x 7 grid.
     """
     batch, n_times = spot_paths.shape
     if option_surfaces.shape[:2] != (batch, n_times):
@@ -422,15 +465,18 @@ def build_condition_tensor(
         valid = torch.ones((batch, n_times), dtype=torch.bool, device=spot_paths.device)
 
     dtype = spot_paths.dtype
-    squash = torch.asinh if statistics.compress else (lambda z: z)
+    squash = torch.asinh if statistics.compress else (lambda z: z)   # identity unless compress
 
+    # log(S_t / S_0), standardised with the scalar training mean/std; (B, T).
     log_spot = torch.log(spot_paths / spot_paths[:, :1])
     log_spot = squash((log_spot - statistics.log_spot_mean.to(spot_paths)) / statistics.log_spot_std.to(spot_paths))
 
+    # Per-cell z-score: statistics have shape (M, K) and broadcast over (B, T, M, K).
     surface = (option_surfaces - statistics.surface_mean.to(option_surfaces)) / statistics.surface_std.to(
         option_surfaces
     )
     surface = squash(surface)
+    # valid (B, T) -> (B, T, 1, 1) so the whole surface of an invalid date is zeroed.
     surface = torch.where(valid[..., None, None], surface, torch.zeros_like(surface))
     surface = surface.flatten(start_dim=2)  # (B, T, M*K)
 
@@ -440,8 +486,9 @@ def build_condition_tensor(
     if duration <= 0:
         raise ValueError("observation times must be increasing")
     time = 2.0 * (observation_times - observation_times[0]) / duration - 1.0
-    time = time[None, :, None].expand(batch, -1, -1)
+    time = time[None, :, None].expand(batch, -1, -1)    # (T,) -> (B, T, 1), same for every sample
 
+    # Channels last: (B, T, 1 + M*K + 1 + 1); then swap to (B, channels, T) for Conv1d.
     features = torch.cat(
         [log_spot[..., None], surface, valid.to(dtype)[..., None], time],
         dim=-1,
@@ -455,15 +502,26 @@ def build_condition_tensor(
 
 
 class ResidualTemporalBlock(nn.Module):
-    """A small residual convolutional block along observation time."""
+    """A small residual convolutional block along observation time.
+
+    Computes y = conv3(SiLU(conv5(x))) + skip(x). The padding keeps the length
+    unchanged for stride 1; a stride s shortens the time axis by a factor s.
+    """
 
     def __init__(self, in_channels: int, out_channels: int, stride: int = 1) -> None:
+        """Build the two-convolution main path and the skip path.
+
+        Args:
+            in_channels, out_channels: channel counts.
+            stride: temporal stride of the first convolution (and the skip).
+        """
         super().__init__()
         self.main = nn.Sequential(
             nn.Conv1d(in_channels, out_channels, kernel_size=5, stride=stride, padding=2),
             nn.SiLU(),
             nn.Conv1d(out_channels, out_channels, kernel_size=3, padding=1),
         )
+        # Identity skip when shapes already match, else a 1x1 conv to match them.
         self.skip = (
             nn.Identity()
             if in_channels == out_channels and stride == 1
@@ -471,6 +529,7 @@ class ResidualTemporalBlock(nn.Module):
         )
 
     def forward(self, x: Tensor) -> Tensor:
+        """x: (B, in_channels, L) -> (B, out_channels, ceil(L / stride))."""
         return self.main(x) + self.skip(x)
 
 
@@ -495,6 +554,14 @@ class FinancialConditionEncoder(nn.Module):
         context_dim: int = 128,
         edge_features: bool = False,
     ) -> None:
+        """Build the convolutional trunk and the pooled-feature MLP.
+
+        Args:
+            input_channels: condition channels (45 for a 6 x 7 grid).
+            width: channel count of the first stage; later stages use 2x and 4x.
+            context_dim: size of the output context vector.
+            edge_features: also append the first and last time positions.
+        """
         super().__init__()
         self.edge_features = edge_features
         self.network = nn.Sequential(
@@ -506,6 +573,8 @@ class FinancialConditionEncoder(nn.Module):
             ResidualTemporalBlock(2 * width, 4 * width, stride=2),
             ResidualTemporalBlock(4 * width, 4 * width, stride=2),
         )
+        # The last stage has 4*width channels; each pooling (mean, max, and
+        # optionally first, last) contributes that many features.
         pooled_features = (4 if edge_features else 2) * 4 * width
         self.output = nn.Sequential(
             nn.Linear(pooled_features, 2 * context_dim),
@@ -514,8 +583,9 @@ class FinancialConditionEncoder(nn.Module):
         )
 
     def forward(self, condition: Tensor) -> Tensor:
-        hidden = self.network(condition)
-        parts = [hidden.mean(dim=-1), hidden.amax(dim=-1)]
+        """condition: (B, input_channels, T) -> context (B, context_dim)."""
+        hidden = self.network(condition)                    # (B, 4*width, ~T/16)
+        parts = [hidden.mean(dim=-1), hidden.amax(dim=-1)]  # pool over time -> (B, 4*width) each
         if self.edge_features:
             parts += [hidden[..., 0], hidden[..., -1]]
         return self.output(torch.cat(parts, dim=-1))
@@ -529,15 +599,20 @@ class TimeEmbedding(nn.Module):
     """
 
     def __init__(self, dimension: int = 32, max_frequency: float = 1000.0) -> None:
+        """dimension: output size (even; half sines, half cosines);
+        max_frequency: highest frequency in cycles per unit flow time."""
         super().__init__()
         if dimension % 2:
             raise ValueError("time embedding dimension must be even")
+        # exp(linspace(log 1, log f_max)) = log-spaced frequencies from 1 to f_max.
         frequencies = torch.exp(torch.linspace(math.log(1.0), math.log(max_frequency), dimension // 2))
         self.register_buffer("frequencies", frequencies)
 
     def forward(self, time: Tensor) -> Tensor:
+        """time: (B,) or (B, 1) in [0, 1] -> features (B, dimension)."""
         if time.ndim == 1:
             time = time[:, None]
+        # (B, 1) * (1, dimension/2) -> phases (B, dimension/2).
         phase = 2.0 * math.pi * time * self.frequencies[None, :]
         return torch.cat([phase.sin(), phase.cos()], dim=-1)
 
@@ -561,6 +636,17 @@ class ConditionalVectorField(nn.Module):
         encoder_width: int = 64,
         edge_features: bool = False,
     ) -> None:
+        """Build encoder, time embedding and velocity MLP.
+
+        Args:
+            condition_channels: channels of the condition tensor (45 here).
+            parameter_dimension: dimension d of the flow coordinates (5).
+            context_dimension: size of the encoded observation vector.
+            hidden_dimension: width of the velocity MLP.
+            time_dimension: size of the flow-time embedding (even).
+            encoder_width: base channel width of the condition encoder.
+            edge_features: see ``FinancialConditionEncoder``.
+        """
         super().__init__()
         self.parameter_dimension = parameter_dimension
         # Everything needed to rebuild this module from a checkpoint.
@@ -592,11 +678,23 @@ class ConditionalVectorField(nn.Module):
         return self.condition_encoder(condition)
 
     def velocity_from_context(self, x: Tensor, time: Tensor, context: Tensor) -> Tensor:
+        """Velocity v_phi(t, x) given an already-encoded observation.
+
+        Args:
+            x: (B, d) current flow coordinates.
+            time: (B, 1) flow times in [0, 1].
+            context: (B, context_dimension) from ``encode_condition``.
+
+        Returns:
+            (B, d) predicted velocity dx/dt.
+        """
         time_features = self.time_encoder(time)
-        inputs = torch.cat([x, time_features, context], dim=-1)
+        inputs = torch.cat([x, time_features, context], dim=-1)    # (B, d + time_dim + context_dim)
         return self.vector_field(inputs)
 
     def forward(self, x: Tensor, time: Tensor, condition: Tensor) -> Tensor:
+        """Velocity v_phi(t, x, observation); condition is (B, channels, T), see
+        ``velocity_from_context`` for the other shapes. Returns (B, d)."""
         context = self.encode_condition(condition)
         return self.velocity_from_context(x, time, context)
 
@@ -632,13 +730,15 @@ def otfm_loss(
     if not 0.0 <= sigma_min < 1.0:
         raise ValueError("sigma_min must be in [0,1)")
 
-    x_1 = target_parameters
-    x_0 = torch.randn_like(x_1)
-    time = torch.rand((x_1.shape[0], 1), device=x_1.device, dtype=x_1.dtype)
+    x_1 = target_parameters                                # (B, d)
+    x_0 = torch.randn_like(x_1)                            # base noise, (B, d)
+    time = torch.rand((x_1.shape[0], 1), device=x_1.device, dtype=x_1.dtype)   # (B, 1) broadcasts over d
 
+    # Eq. (22): x_t = (1 - (1 - sigma_min) t) x_0 + t x_1.
     residual_noise_scale = 1.0 - (1.0 - sigma_min) * time
     x_t = residual_noise_scale * x_0 + time * x_1
 
+    # d x_t / d t, constant along the path.
     target_velocity = x_1 - (1.0 - sigma_min) * x_0
     predicted_velocity = model(x_t, time, condition)
 
@@ -654,7 +754,17 @@ def training_step(
     sigma_min: float = 0.0,
     gradient_clip: float = 5.0,
 ) -> float:
-    """Perform one ordinary gradient update and return the scalar loss."""
+    """Perform one ordinary gradient update and return the scalar loss.
+
+    Args:
+        model: velocity network (put into train mode here).
+        optimizer: optimiser over ``model`` parameters.
+        physical_parameters: (B, 5) targets in physical units.
+        condition: (B, channels, T) condition tensor for the same rows.
+        parameter_transform: maps physical parameters to flow coordinates.
+        sigma_min: terminal noise scale of the OT path, in [0, 1).
+        gradient_clip: max global gradient norm; <= 0 disables clipping.
+    """
     model.train()
     optimizer.zero_grad(set_to_none=True)
 
@@ -681,15 +791,29 @@ def _integrate_rk4(
     x: Tensor,
     number_of_steps: int,
 ) -> Tensor:
-    """Classical fourth-order Runge-Kutta for dx/dt = v_phi(t, x, context)."""
+    """Classical fourth-order Runge-Kutta for dx/dt = v_phi(t, x, context).
+
+    Integrates from t = 0 to t = 1 in ``number_of_steps`` equal steps.
+
+    Args:
+        model: provides ``velocity_from_context``.
+        context: (B, context_dimension), one row per particle.
+        x: (B, d) starting points (base noise at t = 0).
+        number_of_steps: number of RK4 steps (each costs 4 velocity calls).
+
+    Returns:
+        (B, d) points at t = 1.
+    """
     dt = 1.0 / number_of_steps
 
     def velocity(state: Tensor, scalar_time: float) -> Tensor:
+        """Evaluate the network at one scalar time shared by all particles."""
         time = torch.full((state.shape[0], 1), scalar_time, device=state.device, dtype=state.dtype)
         return model.velocity_from_context(state, time, context)
 
     for step in range(number_of_steps):
         time = step * dt
+        # RK4 slopes at the start, twice at the midpoint, and the end of the step.
         k1 = velocity(x, time)
         k2 = velocity(x + 0.5 * dt * k1, time + 0.5 * dt)
         k3 = velocity(x + 0.5 * dt * k2, time + 0.5 * dt)
@@ -727,6 +851,7 @@ def sample_posterior(
     if condition.shape[0] != 1:
         raise ValueError("posterior sampling expects exactly one market observation")
 
+    # (1, context_dim) -> (n_samples, context_dim) as a view: no memory copy.
     context = model.encode_condition(condition).expand(number_of_samples, -1)
     x = torch.randn(
         (number_of_samples, model.parameter_dimension), device=device, dtype=dtype, generator=generator
@@ -761,16 +886,19 @@ def sample_posterior_many(
     conditions = conditions.to(device=device, dtype=dtype)
 
     batch = conditions.shape[0]
+    # Each observation's context is repeated number_of_samples times in a row:
+    # (B, ctx) -> (B * n_samples, ctx), ordered observation-major.
     context = model.encode_condition(conditions).repeat_interleave(number_of_samples, dim=0)
     x = torch.randn(
         (batch * number_of_samples, model.parameter_dimension), device=device, dtype=dtype, generator=generator
     )
     x = _integrate_rk4(model, context, x, number_of_steps)
+    # Un-flatten the observation-major particle axis back to (B, n_samples, 5).
     return parameter_transform.inverse(x).reshape(batch, number_of_samples, -1)
 
 
 # =============================================================================
-# Minimal usage outline (the full pipeline is methods/otfm_train.py)
+# Minimal usage outline (the full pipeline is one_asset_model/legacy/otfm_train.py)
 # =============================================================================
 
 # Assume the training tensors have the following shapes:

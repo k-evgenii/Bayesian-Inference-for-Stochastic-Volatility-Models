@@ -16,12 +16,12 @@ on identical datasets, on accuracy of parameter recovery, calibration of
 uncertainty, and compute cost. Target: 5 datasets × ~10k samples.
 
 Current state of the repo (branch `main`):
-- `methods/data_generation_underlying.py` — finished single-asset
+- `one_asset_model/legacy/data_generation_underlying.py` — finished single-asset
   simulator: `make_prior_spec`, `sample_parameters`, `make_euler_grid`,
   `correlated_increments`, `und_and_var_step`, `euler_maruyama_sim`.
   Returns full `(S_t, v_t)` paths, shape `(n_samples, n_times)`.
-- `methods/data_generation_options.py` — empty; first attempt deleted.
-- `methods/otfm.py` — empty placeholder.
+- `one_asset_model/legacy/data_generation_options.py` — empty; first attempt deleted.
+- `one_asset_model/legacy/otfm.py` — empty placeholder.
 
 ## 2. Core modelling decision: an option has no SDE
 
@@ -202,7 +202,7 @@ Principle: **store the sufficient record, cache the rest.**
 
 ## 6. Build order
 
-### Step A — `methods/data_generation_options.py` (pricer) **← next**
+### Step A — `one_asset_model/legacy/data_generation_options.py` (pricer) **← next**
 1. `heston_psi(p, v, tau, θ, r, which)` — Theorem 2.1 kernel, complex128,
    broadcasting over a trailing quadrature axis.
 2. `heston_probability(x, v, tau, θ, r, which)` — eq. 2.15 **including
@@ -218,7 +218,7 @@ Principle: **store the sufficient record, cache the rest.**
    from one parameter row (within 3 standard errors); short-τ vs
    Black–Scholes with `σ²=v`; `ξ=0.05` vs Black–Scholes loose tolerance.
 
-### Step B — `methods/contracts.py` + `methods/dataset.py`
+### Step B — `methods/contracts.py` + `one_asset_model/legacy/dataset.py`
 - `make_surface_grid(S_t, maturities, z_grid, sigma_ref)` → strikes per
   date (reuses `make_strike_grid`'s formula with the path's spot).
 - `price_surface_panel(S_daily, v_daily, θ, ...)` → `(n, n_obs, 6, 7)`.
@@ -242,12 +242,12 @@ Principle: **store the sufficient record, cache the rest.**
   with observation-noise level handled by Step B's noise function so one
   clean panel yields several noisy variants.
 
-### Step D — `methods/otfm.py` and MCMC baseline
+### Step D — `one_asset_model/legacy/otfm.py` and MCMC baseline
 Out of scope for this plan beyond interfaces: both consume
 `(surface, S_daily) → θ`, read from the §5 directory.
 
 ## 7. Verification
-1. `uv run python -m methods.data_generation_underlying` smoke test passes
+1. `uv run python -m one_asset_model.legacy.data_generation_underlying` smoke test passes
    (already does).
 2. `uv run pytest tests/test_heston_pricer.py` — all Step A checks.
 3. One sample through Step B: plot `C/S` for an ATM 1-year contract along

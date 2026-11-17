@@ -1,2 +1,34 @@
 # Bayesian-Inference-for-Stochastic-Volatility-Models
-Research into Bayesian inference for stochastic-volatility models using full paths, partial observations and option prices. Comparing classical sampling and learned methods through small, reproducible experiments, with reusable diagnostics to assess parameter recovery, uncertainty and computational cost.
+**Research goal:** Compare classical sampling (MCMC) and learned methods (optimal-transport flow matching) for Bayesian inference of Heston stochastic-volatility parameters from spot paths and option prices.
+**Current stage:** Branch `stage-1/one-asset-model`: the single-asset legacy pipeline (simulator, pricers, dataset, OTFM; latest commit "1st full version") is in place and is being rebuilt into per-component folders.
+
+## Repository guide
+
+```
+.
+├── docs/                    # working notes on the asset model and conditional flow matching (.tex, .pdf)
+├── one_asset_model/         # single-asset Heston package
+│   ├── dataset/             # (placeholder) rebuilt data generation
+│   ├── flow_matching/       # (placeholder) rebuilt flow-matching posterior
+│   ├── legacy/              # original pipeline: simulator, pricers, dataset, OTFM, notebook
+│   ├── mcmc/                # (placeholder) MCMC baseline
+│   └── studies/             # (placeholder) studies we reference
+├── tests/
+│   └── one_asset_model/
+│       └── legacy/          # pytest suite for one_asset_model/legacy
+├── main.py                  # placeholder uv entry point, not part of the pipeline
+├── notes.tex                # maths note for the root files
+└── pyproject.toml           # dependencies and pytest config
+```
+
+### How to navigate
+Every folder has a `README.md` (what is there) and a `notes.tex` (the maths). `docs/` is the exception: `asset_model_cfm_notes.tex` there is the maths itself. Some folders (`tests/`, `tests/one_asset_model/`) have no `notes.tex` of their own, and the placeholder folders have none yet.
+
+### Layout convention
+`one_asset_model/` holds one child folder per algorithm or component (`dataset/`, `flow_matching/`, `mcmc/`, ...), plus `studies/` for the studies we reference and `legacy/` for the original code we rebuild from. `tests/` mirrors this tree.
+
+### Setup and tests
+```
+uv sync
+uv run pytest
+```

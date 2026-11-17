@@ -1,0 +1,54 @@
+\documentclass{article}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage[hidelinks]{hyperref}
+
+\title{\texttt{one\_asset\_model}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\section{\texorpdfstring{\texttt{\_\_init\_\_.py}}{\_\_init\_\_.py}}
+
+The file is empty. It only marks \texttt{one\_asset\_model} as a Python package so that the
+modules below can be imported as \texttt{one\_asset\_model.legacy.\dots}.
+It defines no equations and no numerical choices.
+
+\section{Overview of the child folders}
+
+The package concerns a single-asset Heston model,
+\begin{align*}
+  dS_t &= r S_t\,dt + \sqrt{v_t}\,S_t\,dW^S_t,\\
+  dv_t &= \kappa(\theta - v_t)\,dt + \xi\sqrt{v_t}\,dW^v_t,
+  \qquad d\langle W^S, W^v\rangle_t = \rho\,dt,
+\end{align*}
+with parameter vector $(v_0,\kappa,\theta,\xi,\rho)$ (the order used throughout the code).
+The inference target is the posterior $p(v_0,\kappa,\theta,\xi,\rho \mid \text{observed spot path and option surfaces})$.
+
+\begin{description}
+  \item[\texttt{legacy/}] Holds the working pipeline as it currently exists
+    (see \texttt{legacy/notes.tex}):
+    \begin{enumerate}
+      \item truncated prior over the Heston parameters and a full-truncation Euler--Maruyama simulator
+            (\texttt{data\_generation\_underlying.py});
+      \item European call surfaces on a fixed maturity $\times$ moneyness grid, priced either by Fourier inversion
+            (\texttt{data\_generation\_options.py}) or by nested Monte Carlo (\texttt{mc\_pricer.py});
+      \item a dataset writer combining the two (\texttt{dataset.py});
+      \item optimal-transport conditional flow matching for the posterior, with the algorithm in
+            \texttt{otfm\_core.py} and training and calibration diagnostics in \texttt{otfm\_train.py}.
+    \end{enumerate}
+  \item[\texttt{dataset/}, \texttt{flow\_matching/}, \texttt{mcmc/}, \texttt{studies/}]
+    According to their \texttt{README.md} files, each is a placeholder ``filled as we rebuild from \texttt{../legacy/}''.
+    No \texttt{notes.tex} of their own was read here.
+    % TODO: check: dataset/config.py exists in the dataset folder; it is outside the scope of this note.
+    The intended split, as far as the legacy code comments indicate, is: \texttt{dataset} for the
+    simulated data, \texttt{flow\_matching} for the learned posterior, and \texttt{mcmc} for a
+    likelihood-based baseline (the legacy file \texttt{otfm\_core.py} states that the Gaussian log-likelihood from
+    the supervisor's notes ``is what the MCMC baseline will use''). The role of \texttt{studies} is not stated.
+\end{description}
+
+The legacy parts are tied together as follows: the dataset simulates $(S_t,v_t)$ under the risk-neutral measure,
+labels each date with the normalised call surface $C/S_t$, and the flow-matching model is trained on pairs
+(parameters, noisy $(S_t, C/S_t)$ histories), while the latent $v_t$ is never given to the network.
+
+\end{document}
