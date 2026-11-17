@@ -1,0 +1,240 @@
+\documentclass{article}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{hyperref}
+
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\dd}{\mathrm{d}}
+
+\title{\texttt{one\_asset\_model/dataset}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\noindent
+This folder builds a synthetic one-asset Heston dataset. The pipeline is
+\[
+  \texttt{SimulationConfig} \;\longrightarrow\; \text{prior draws } \Theta
+  \;\longrightarrow\; \text{simulated } (S_t,v_t) \text{ paths},
+\]
+plus a strike grid $K_{m,j}$ that does not depend on the paths. Throughout, $S_t$ is
+the price, $v_t$ the variance, $(v_0,\kappa,\theta,\xi,\rho)$ the Heston parameters,
+and $\tau$ an option maturity. The code calls the risk-neutral drift $r-q$ ``\texttt{drift}'';
+it is written $r$ below, with $r=0$ by default (so $S$ is a martingale).
+Parameter arrays always have the column order $(v_0,\kappa,\theta,\xi,\rho)$ and carry
+an asset axis of size $A$. Only $A=1$ is supported.
+
+%----------------------------------------------------------------------
+\section{\texttt{\_\_init\_\_.py}}
+
+Package docstring only; there is no code and there are no re-exports. It lists the
+modules (\texttt{config}, \texttt{prior}, \texttt{simulation}, \texttt{strike\_grid},
+\texttt{main}) and states that submodules must be imported directly.
+
+%----------------------------------------------------------------------
+\section{\texttt{config.py}}
+
+Frozen dataclasses that hold every modelling assumption. A run is fully determined by a
+\texttt{SimulationConfig} (which includes the seed). The defaults reproduce
+\texttt{one\_asset\_model/legacy/data\_generation\_underlying.py}.
+
+\subsection*{\texttt{PriorConfig}}
+Settings of the truncated Gaussian prior (the maths is in Section~\ref{sec:prior}).
+\begin{itemize}
+  \item \texttt{names} $=(v_0,\kappa,\theta,\xi,\rho)$.
+  \item \texttt{ranges} (physical units $[\ell_i,u_i]$):
+        $v_0\in[0.05,0.50]$, $\kappa\in[0.05,5.00]$, $\theta\in[0.01,0.50]$,
+        $\xi\in[0.05,1.50]$, $\rho\in[-0.95,0.10]$.
+  \item \texttt{log\_params} $=(v_0,\kappa,\theta,\xi)$: parameters that live on a log scale.
+        $\rho$ lives on the identity scale.
+  \item \texttt{truncation} $=c=1.0$: cut-off in standard deviations.
+\end{itemize}
+\texttt{PriorConfig.\_\_post\_init\_\_} checks that \texttt{names} and \texttt{ranges}
+have equal length, that $\ell_i<u_i$ for all $i$, that \texttt{log\_params} is a subset
+of \texttt{names}, and that $c>0$.
+
+\subsection*{\texttt{TimeGridConfig}}
+The Euler grid is measured in whole trading days.
+\begin{itemize}
+  \item \texttt{horizon\_days} $=567$, \texttt{trading\_days\_per\_year} $=252$,
+        \texttt{steps\_per\_day} $=4$.
+  \item \texttt{steps\_per\_year} $=252\cdot 4=1008$, so $\Delta t = 1/1008$.
+  \item \texttt{n\_steps} $=567\cdot 4=2268$ (the grid has \texttt{n\_steps}$+1$ points).
+  \item \texttt{horizon} $=567/252=2.25$ years.
+\end{itemize}
+Numerical choice (from the comments): using integer days times integer sub-steps means the
+number of steps is exact, with no rounding. $567=9\cdot 63$ is chosen because $d/252$ has a
+finite decimal expansion only if $d$ is a multiple of 63. The horizon lies just beyond the
+longest option maturity (2 years). \texttt{\_\_post\_init\_\_} requires all three integers to be positive.
+
+\subsection*{\texttt{MarketConfig}}
+Initial price $S_0=1.0$ (prices are relative to spot) and drift $r=0.0$. Requires $S_0>0$.
+
+\subsection*{\texttt{OptionGridConfig}}
+Maturities $\tau\in\{0.05,0.10,0.25,0.50,1.00,2.00\}$ years and standardised-moneyness values
+$z\in\{-2,-1.25,-0.5,0,0.5,1.25,2\}$ ($z=0$ is at-the-money-forward). Requires
+all maturities to be positive.
+
+\subsection*{\texttt{SimulationConfig}}
+Top-level bundle: \texttt{seed} $=42$, \texttt{n\_paths} $=1000$, \texttt{n\_assets} $=1$,
+and the four sub-configs \texttt{prior}, \texttt{grid}, \texttt{market}, \texttt{options}.
+\texttt{\_\_post\_init\_\_} checks that the grid horizon is at least $\max\tau$, that
+\texttt{n\_paths} $\ge 1$, and that \texttt{n\_assets} $=1$
+(otherwise \texttt{NotImplementedError}: cross-asset correlation is not built yet).
+
+\texttt{SimulationConfig.to\_dict} returns \texttt{dataclasses.asdict}.
+\texttt{SimulationConfig.from\_dict} is its inverse: it rebuilds the nested dataclasses and
+turns lists (produced by a JSON round-trip) back into tuples, so that equality \texttt{==} holds.
+This lets any dataset be regenerated from its saved config.
+
+%----------------------------------------------------------------------
+\section{\texttt{prior.py}}
+\label{sec:prior}
+
+Truncated Gaussian prior on $(v_0,\kappa,\theta,\xi,\rho)$ in a transformed space $\varphi$.
+
+\paragraph{Transform.} For parameter $i$,
+\[
+  \varphi_i=\begin{cases}\log p_i & i\in\texttt{log\_params}\ (v_0,\kappa,\theta,\xi),\\
+  p_i & \text{otherwise }(\rho).\end{cases}
+\]
+\paragraph{Prior.} With the range mapped to $\varphi$-space as $[\tilde\ell_i,\tilde u_i]$,
+the Gaussian is placed so that the range sits at $\mu_i\mp\sigma_i$:
+\[
+  \mu_i=\tfrac12(\tilde\ell_i+\tilde u_i),\qquad
+  \sigma_i=\tfrac12(\tilde u_i-\tilde\ell_i).
+\]
+For log parameters $e^{\mu_i}$ is the geometric centre of the physical range. A draw is
+\[
+  z_i\sim\mathcal N(0,1)\ \text{truncated to } |z_i|\le c,\qquad
+  \varphi_i=\mu_i+\sigma_i z_i,\qquad
+  p_i=\begin{cases}e^{\varphi_i}&\text{log scale}\\ \varphi_i&\text{otherwise.}\end{cases}
+\]
+Parameters are independent. With the default $c=1$ every draw lies inside the configured
+range (the smoke test checks this). Each asset draws independently from the same prior.
+
+\paragraph{Functions.}
+\begin{itemize}
+  \item \texttt{log\_mask}: boolean mask over \texttt{names} marking log-scale parameters.
+  \item \texttt{prior\_moments}: returns $(\mu,\sigma)$ as above. Also used by
+        \texttt{strike\_grid}.
+  \item \texttt{sample\_parameters}: returns an array of shape $(n,A,5)$ in physical units.
+        It first draws $z$ of shape $(n,A,5)$ with \texttt{rng.standard\_normal}. Truncation is
+        done by \emph{rejection}: entries with $|z|>c$ are redrawn (only those entries) until all
+        lie in $[-c,c]$. Clipping is avoided because it would put mass on the bounds.
+        Raises \texttt{ValueError} if $n<1$. With $A=1$ the random draws are
+        the same as in the legacy \texttt{sample\_parameters}.
+\end{itemize}
+
+%----------------------------------------------------------------------
+\section{\texttt{simulation.py}}
+
+Full-truncation Euler simulation of the Heston model under the risk-neutral measure:
+\begin{align}
+  \dd S_t &= r S_t\,\dd t+\sqrt{v_t}\,S_t\,\dd W^S_t,\\
+  \dd v_t &= \kappa(\theta-v_t)\,\dd t+\xi\sqrt{v_t}\,\dd W^v_t,\qquad
+  \dd\langle W^S,W^v\rangle_t=\rho\,\dd t .
+\end{align}
+The simulation is done in $x_t=\log S_t$. Parameters are constant along each path. All
+step formulas are element-wise over $(n,A)$.
+
+\paragraph{\texttt{time\_grid}.} Returns $t_k=k\,\Delta t$, $k=0,\dots,N$, with
+$\Delta t=1/\texttt{steps\_per\_year}$ and $N=\texttt{n\_steps}$ (default $N=2268$,
+$\Delta t=1/1008$), together with $\Delta t$.
+
+\paragraph{\texttt{correlated\_increments}.} Draws $z\in\mathbb R^{n\times A\times2}$ of
+i.i.d.\ $\mathcal N(0,1)$ and sets (Cholesky mixing)
+\[
+  \Delta W^S=\sqrt{\Delta t}\,z_0,\qquad
+  \Delta W^v=\sqrt{\Delta t}\bigl(\rho z_0+\sqrt{1-\rho^2}\,z_1\bigr),
+\]
+so $\operatorname{corr}(\Delta W^S,\Delta W^v)=\rho$ and each has variance $\Delta t$.
+$\rho$ is a per-path, per-asset array. Assets are independent.
+
+\paragraph{\texttt{full\_truncation\_step}.} With $v^+=\max(v,0)$,
+\begin{align}
+  x_{k+1}&=x_k+\bigl(r-\tfrac12 v_k^+\bigr)\Delta t+\sqrt{v_k^+}\,\Delta W^S_k,\\
+  v_{k+1}&=v_k+\kappa(\theta-v_k^+)\Delta t+\xi\sqrt{v_k^+}\,\Delta W^v_k .
+\end{align}
+The first equation is the It\^o form of $\dd\log S$; the $-\tfrac12 v$ term keeps $S$ a
+martingale when $r=0$. The state $v$ is kept \emph{unfloored}, while $v^+$ is used in the
+drift and diffusion. A negative $v$ can therefore recover through the mean-reversion term.
+
+\paragraph{\texttt{simulate\_paths}.} Inputs: \texttt{cfg} and \texttt{parameters} of shape
+$(n,A,5)$. It validates the parameters (3-D with last axis 5, non-empty, finite,
+$v_0,\kappa,\theta,\xi\ge0$, $|\rho|\le1$; otherwise \texttt{ValueError}). It starts from
+$x_0=\log S_0$ and $v_0$ (copied, to avoid aliasing the caller's array), and applies
+\texttt{correlated\_increments} and \texttt{full\_truncation\_step} $N$ times, drawing fresh
+increments at each step from the supplied generator. Outputs have shape $(n,A,N+1)$:
+\begin{itemize}
+  \item prices $S_k=\exp(x_k)$, with $S_0$ at $k=0$;
+  \item variances $\max(v_k,0)$ (the stored values are floored; the internal state is raw),
+        with $v_0$ at $k=0$.
+\end{itemize}
+A final check raises \texttt{FloatingPointError} if any price or variance is non-finite or any
+price is not positive (a sign of overflow with extreme parameters).
+
+%----------------------------------------------------------------------
+\section{\texttt{strike\_grid.py}}
+
+Strikes on a (maturity $\times$ standardised moneyness) grid, independent of the simulated paths:
+\[
+  K_{m,j}=F(\tau_m)\exp\!\bigl(z_j\,\sigma_{\mathrm{ref}}\sqrt{\tau_m}\bigr),\qquad
+  F(\tau)=S_0e^{r\tau},\qquad
+  \sigma_{\mathrm{ref}}=\sqrt{e^{\mu_{v_0}}} .
+\]
+Here $F$ is the forward and $e^{\mu_{v_0}}$ is the geometric centre of the $v_0$ prior range
+($\sqrt{0.05\cdot0.50}=0.158$, so $\sigma_{\mathrm{ref}}=(0.025)^{1/4}$). Thus $\sigma_{\mathrm{ref}}\sqrt{\tau}$ is a
+reference standard deviation of the log-price over $\tau$, and $z$ measures moneyness in
+those units. Because $\sigma_{\mathrm{ref}}$ depends only on the prior, the grid is the same for
+every simulated economy.
+
+\texttt{strike\_grid(cfg)} gets $\mu$ from \texttt{prior\_moments}, finds the index of
+\texttt{"v\_0"} in the prior names, and returns an $(M,J)$ array by broadcasting
+$(M,1)\times(1,J)$: rows are maturities, columns are $z$ values. Units are those of $S_0$.
+The smoke test compares it with the legacy grid at tolerance $10^{-15}$.
+
+%----------------------------------------------------------------------
+\section{\texttt{main.py}}
+
+Entry point of the package: \texttt{uv run python -m one\_asset\_model.dataset.main}.
+
+\paragraph{\texttt{generate}.} Pipeline:
+\begin{enumerate}
+  \item \texttt{np.random.SeedSequence(cfg.seed).spawn(2)} gives two independent child seeds, and
+        therefore two generators: one for the prior and one for the paths. Changing the
+        time grid or path settings never changes the parameter draws.
+  \item \texttt{sample\_parameters} $\to$ \texttt{parameters}, shape $(n,A,5)$.
+  \item \texttt{simulate\_paths} $\to$ \texttt{prices}, \texttt{variances}, shape $(n,A,N+1)$.
+  \item \texttt{time\_grid(cfg.grid)[0]} $\to$ \texttt{times}, shape $(N+1,)$ in years.
+  \item \texttt{strike\_grid(cfg)} $\to$ \texttt{strikes}, shape $(M,J)$.
+\end{enumerate}
+Returns a dict with keys \texttt{parameters}, \texttt{prices}, \texttt{variances},
+\texttt{times}, \texttt{strikes}, \texttt{config} (\texttt{cfg.to\_dict()}).
+
+\paragraph{\texttt{\_same}.} Exact (bitwise) equality of two \texttt{generate} outputs on
+\texttt{parameters}, \texttt{prices}, \texttt{variances}.
+
+\paragraph{\texttt{main}.} Smoke test with \texttt{SimulationConfig(seed=42, n\_paths=200)};
+prints PASS/FAIL per check and returns 0 if all pass, else 1. Checks:
+\begin{enumerate}
+  \item shapes; all finite, $S>0$, $v\ge0$;
+  \item prior draws lie inside the configured ranges;
+  \item same seed gives identical output; seed 43 gives different output; a JSON round-trip
+        of the config reruns identically;
+  \item a coarser grid (\texttt{steps\_per\_day=1}) keeps the same parameter draws
+        (stream separation);
+  \item martingale check: $|\bar S_T-S_0e^{rT}|<4\,\mathrm{SE}$ with
+        $\mathrm{SE}=\mathrm{std}(S_T)/\sqrt n$ (sample std with \texttt{ddof=1}),
+        which tests $\E[S_T]=S_0e^{rT}$;
+  \item legacy equivalence: two generators seeded with 7, 50 paths,
+        \texttt{steps\_per\_day=1} and \texttt{horizon\_days=567} (the legacy grid is one step
+        per day, $252$ per year). Parameters first, then paths, in the same order as the legacy
+        code. Draws and paths must be identical to \texttt{legacy.sample\_parameters},
+        \texttt{legacy.make\_euler\_grid}, \texttt{legacy.euler\_maruyama\_sim}; strikes must match
+        \texttt{legacy.make\_strike\_grid} (\texttt{allclose}, \texttt{rtol}=0, \texttt{atol}=$10^{-15}$).
+\end{enumerate}
+The legacy module is imported lazily inside \texttt{main}. It also prints the mean $S_T$
+(with its target) and mean $v_T$.
+
+\end{document}
