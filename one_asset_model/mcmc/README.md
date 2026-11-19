@@ -11,8 +11,8 @@ Delayed Rejection Adaptive Metropolis (DRAM) sampler, written for any log poster
 | `dram.py` | The sampler: proposal, the two acceptance probabilities, covariance adaptation, `run_dram`, and summaries. |
 | `targets.py` | Log posteriors: repo prior in phi-space and the linear debug posterior. |
 | `main.py` | `run_linear_debug` (chain + exact reference samples) and a smoke test. |
-| `dram_linear_debug.ipynb` | Notebook (executed, with outputs): DRAM vs AM vs plain random-walk Metropolis on the linear debug problem - traces, stages, acceptance, adaptation, comparison with the exact posterior, autocorrelation and ESS. Runs in about 10 s. |
-| `notes.tex` | Maths: Metropolis-Hastings, delayed rejection, adaptation, effective sample size. |
+| `dram_linear_debug.ipynb` | Notebook (executed, with outputs): inference report of DRAM against exact posterior samples (the "floor") over all 32 ground-truth corners. Shows distance of the mean, MAP and per-parameter marginal mode to theta*, a marginal-mode error box plot, one convergence plot (log posterior of corner 0, burn-in shaded) and 90% credible-interval coverage. Everything is in phi-space. |
+| `notes.tex` | Maths: Metropolis-Hastings, delayed rejection, adaptation, effective sample size, comparison with the exact reference (standard error of the difference of means, acceptance rates). |
 
 ## Key functions and classes
 - `DRAMConfig` (`config.py`): all tuning constants; `scale_factor(P)` returns s_d.
@@ -27,7 +27,22 @@ Delayed Rejection Adaptive Metropolis (DRAM) sampler, written for any log poster
 - `_streams(cfg)` (`main.py`): one seed -> independent chain and reference generators. `main() -> int`: smoke test, returns 0 if all checks pass.
 
 ## Constants and defaults
-All in `DRAMConfig`: `n_steps=20000`, `n_burn=5000`, `seed=0`, `init_scale=0.1` (initial proposal sd as a fraction of the prior sd), `adapt_start=500`, `cov_scale=None` (meaning s_d = 2.4^2 / P), `epsilon=1e-6`, `dr_shrink=0.2` (gamma), `use_dr=True`, `use_adapt=True`. `use_dr=False` gives adaptive Metropolis; both flags off give plain random-walk Metropolis.
+`DRAMConfig` defaults (`config.py`; validated in `__post_init__`):
+
+| Constant | Value | Unit | Meaning |
+|---|---|---|---|
+| `n_steps` | 20000 | iterations | Chain length, burn-in included. |
+| `n_burn` | 5000 | iterations | Discarded in summaries (the stored chain is complete); `0 <= n_burn < n_steps`. |
+| `seed` | 0 | - | Master seed, split into chain and reference streams. |
+| `init_scale` | 0.1 | fraction of prior sd | Initial proposal sd per coordinate, C_0 = diag((init_scale * sigma)^2). |
+| `adapt_start` | 500 | states | Adaptation starts once this many states exist (>= 2). |
+| `cov_scale` | None | - | s_d; None means 2.4^2 / P. |
+| `epsilon` | 1e-6 | - | Added as s_d * eps * I to keep C_t positive definite. |
+| `dr_shrink` | 0.2 | - | gamma in (0, 1): second-stage covariance is gamma * C_t. |
+| `use_dr` | True | - | False gives adaptive Metropolis. |
+| `use_adapt` | True | - | False keeps C_0 fixed; both flags off give plain random-walk Metropolis. |
+
+Other defaults: `run_linear_debug(corner=0, n_ref=100_000)`; the smoke test uses `SimulationConfig(seed=42)`, `DRAMConfig(seed=0)`; the notebook uses `N_CORNERS=32`, `N_REF=20_000` and 90% central intervals (5% and 95% quantiles).
 
 ## Design decisions
 - **Plain functions plus one frozen config** (user decision), same style as `dataset/`. "Algorithm separate from application" is the module split `dram.py` / `targets.py` / `main.py`.
@@ -39,12 +54,13 @@ All in `DRAMConfig`: `n_steps=20000`, `n_burn=5000`, `seed=0`, `init_scale=0.1` 
 - **Separate rng streams** (`_streams`, `SeedSequence.spawn(2)`): the reference sample size cannot change the chain (checked in the smoke test).
 - **Start at the prior centre mu**, not at the truth, so the chain has to travel in the known-answer test.
 - **ESS by batch means** (Flegal, Haran & Jones 2008): simple, no extra dependency.
+- **The notebook reports fixed metrics only** (mean, MAP and marginal-mode error against theta*, plus coverage) and one convergence plot, each computed for DRAM and for exact samples. The exact column is the floor: the distance to theta* is not zero even for the exact posterior because the data are noisy, so DRAM is good when it matches it.
+- **DRAM's MAP estimate is the highest-log-posterior state of the post-burn chain**; the exact MAP maximises the Gaussian on the prior box (L-BFGS-B).
 
 ## How it fits
 - `targets.py` imports `phi_box`, `prior_moments` and `SimulationConfig` from `dataset/`; `main.py` also uses `dataset.main.generate_linear_debug` and `sample_reference_posterior`.
 - Nothing imports `mcmc/` yet. A Heston target and the particle filter (PMMH, the planned baseline) are future additions.
-- The notebook `dram_linear_debug.ipynb` is staged but not yet committed; the tests are committed.
-- Other defaults in `main.py`: `corner=0`, `n_ref=100_000` reference samples; the smoke test uses `SimulationConfig(seed=42)`.
+- The notebook `dram_linear_debug.ipynb` imports `run_linear_debug`, `DRAMConfig`, `SimulationConfig` and `phi_box`; its reworked version (inference report) is staged, not yet committed.
 - Tests: `../../tests/one_asset_model/mcmc/test_dram.py`.
 
 ## Usage
@@ -57,7 +73,7 @@ out = run_linear_debug(SimulationConfig(seed=42), DRAMConfig(seed=0), corner=0)
 out["chain"][DRAMConfig().n_burn:]     # posterior samples in phi-space
 ```
 Any other target: `run_dram(cfg, log_post, phi_0, cov_0, rng)` with `log_post` returning -inf outside the support.
-Notebook: open `dram_linear_debug.ipynb` in VS Code with the project `.venv` kernel (or `uv run jupyter lab`); re-execute with `uv run jupyter nbconvert --to notebook --execute --inplace one_asset_model/mcmc/dram_linear_debug.ipynb`.
+Notebook (runs DRAM once per corner, 32 chains): open `dram_linear_debug.ipynb` in VS Code with the project `.venv` kernel (or `uv run jupyter lab`); re-execute with `uv run jupyter nbconvert --to notebook --execute --inplace one_asset_model/mcmc/dram_linear_debug.ipynb`.
 Smoke test (about 10 s): `uv run python -m one_asset_model.mcmc.main`. Tests: `uv run pytest tests/one_asset_model/mcmc -q`.
 
 ## Maths

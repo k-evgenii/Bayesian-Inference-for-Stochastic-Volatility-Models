@@ -11,8 +11,8 @@ Python package for Bayesian inference of single-asset Heston parameters `(v_0, �
 | `legacy/` | Original working pipeline (simulator, Fourier and Monte Carlo pricers, dataset writer, OTFM posterior) that we rebuild from. |
 | `dataset/` | Rebuilt data generation: config, truncated Gaussian prior, Euler path simulation, strike grid, ground-truth corners, linear-Gaussian debugging problem, `generate` pipelines, and a visual-debugging notebook (`underlying_visualiser.ipynb`). |
 | `flow_matching/` | Placeholder (README stub only) for the rebuilt flow-matching posterior. |
-| `mcmc/` | DRAM sampler (`dram.py`, target-agnostic), `config.py`, `targets.py` (prior and linear-debug log posteriors), `main.py` (`run_linear_debug` and a known-answer smoke test), and the notebook `dram_linear_debug.ipynb`; no Heston target yet. |
-| `studies/` | Reading list (`reading_list.md`, sections A–F, incl. DRAM references) with the agreed observation, pricer and inference design; no code. |
+| `mcmc/` | DRAM sampler (`dram.py`, target-agnostic), `config.py`, `targets.py` (prior and linear-debug log posteriors), `main.py` (`run_linear_debug` and a known-answer smoke test), and the notebook `dram_linear_debug.ipynb` (inference report: DRAM vs exact posterior over the 32 corners); no Heston target yet. |
+| `studies/` | Reading list (`reading_list.md`, sections A–F, incl. DRAM references) with the agreed observation, pricer and inference design; no code. The root `.gitignore` now lists `studies/`, so new files there are not picked up (existing files stay tracked). |
 
 ## Key functions and classes
 None at package level: `__init__.py` is empty and re-exports nothing. Import from the child folders; see [`dataset/README.md`](dataset/README.md) and [`legacy/README.md`](legacy/README.md).

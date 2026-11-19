@@ -75,4 +75,14 @@ For post-burn samples $x_1,\dots,x_n$ of one coordinate, split into $b=\lfloor\s
 \end{equation}
 clipped to $[1,n]$. It estimates the number of independent draws with the same Monte Carlo variance for the mean.
 
+\section{Comparison with the exact reference}
+
+Let $\bar\varphi_j$ and $s_j^2$ be the post-burn mean and sample variance of coordinate $j$ of the chain, and $\bar\varphi^{\mathrm{ref}}_j$, $s_j^{\mathrm{ref}\,2}$ those of $n_{\mathrm{ref}}$ independent draws from the exact truncated-Gaussian posterior. The Monte Carlo standard error of the difference of means is
+\begin{equation}
+  \mathrm{se}_j=\sqrt{\frac{s_j^2}{\mathrm{ESS}_j}+\frac{s_j^{\mathrm{ref}\,2}}{n_{\mathrm{ref}}}},
+\end{equation}
+since the chain contributes variance $s_j^2/\mathrm{ESS}_j$ and the independent reference sample $s_j^{\mathrm{ref}\,2}/n_{\mathrm{ref}}$. A correct sampler gives $|\bar\varphi_j-\bar\varphi^{\mathrm{ref}}_j|$ of the order of $\mathrm{se}_j$; standard deviations and the correlation matrix of the chain are compared with those of the reference in the same way.
+
+The fractions of post-burn iterations whose state was set by a first-stage acceptance, by a second-stage acceptance, and by either, are the first-stage, second-stage and total acceptance rates (all taken over all post-burn iterations, not conditionally on first-stage rejection). Since the second stage is only tried after a first-stage rejection and can only add acceptances, delayed rejection does not lower the total acceptance rate for the same first-stage covariance.
+
 \end{document}
