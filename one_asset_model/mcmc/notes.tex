@@ -85,4 +85,16 @@ since the chain contributes variance $s_j^2/\mathrm{ESS}_j$ and the independent 
 
 The fractions of post-burn iterations whose state was set by a first-stage acceptance, by a second-stage acceptance, and by either, are the first-stage, second-stage and total acceptance rates (all taken over all post-burn iterations, not conditionally on first-stage rejection). Since the second stage is only tried after a first-stage rejection and can only add acceptances, delayed rejection does not lower the total acceptance rate for the same first-stage covariance.
 
+\section{Point estimates and coverage against the ground truth}
+
+For a ground truth $\varphi^\star\in\R^P$ and one observation $\hat s$, the chain and the exact posterior are compared through the following summaries, each computed from post-burn chain states and from exact truncated-Gaussian draws:
+\begin{itemize}
+  \item posterior mean error $\|\mathbb E[\varphi\mid\hat s]-\varphi^\star\|_2$;
+  \item MAP error $\|\varphi_{\mathrm{MAP}}-\varphi^\star\|_2$, where for the chain $\varphi_{\mathrm{MAP}}$ is the post-burn state with the largest log target, and for the exact posterior it maximises the Gaussian density $\N(m,\Sigma)$ over the box, i.e.\ minimises $\tfrac12(\varphi-m)^\top\Sigma^{-1}(\varphi-m)$ on $[\ell,u]$;
+  \item marginal-mode error $|\widehat{\mathrm{mode}}_j-\varphi^\star_j|$, where $\widehat{\mathrm{mode}}_j$ is the maximiser of a Gaussian kernel density estimate of coordinate $j$ inside the box. The marginal modes are in general not the components of the MAP.
+\end{itemize}
+These distances are not zero even for the exact posterior, because $\hat s$ is noisy; the exact posterior therefore gives the floor against which the chain is judged. Over several ground truths, the sampler error is the paired difference (chain minus exact) of each summary, with standard error $\mathrm{sd}/\sqrt{n}$ over the $n$ ground truths. The chain's MAP is the best of finitely many states and sits slightly off the true mode, so a small positive MAP difference is expected.
+
+The central $90\%$ credible interval of coordinate $j$ has endpoints at the $5\%$ and $95\%$ sample quantiles. The coverage is the fraction of (ground truth, coordinate) pairs with $\varphi^\star_j$ inside its interval. For $n$ intervals the binomial standard deviation around the nominal $0.9$ is $\sqrt{0.9\cdot0.1/n}$. The nominal level is guaranteed only when $\varphi^\star$ is a draw from the prior or the likelihood dominates the prior; for fixed ground truths the exact-posterior coverage is the reference.
+
 \end{document}

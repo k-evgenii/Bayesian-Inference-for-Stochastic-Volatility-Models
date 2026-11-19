@@ -59,8 +59,8 @@ Other defaults: `run_linear_debug(corner=0, n_ref=100_000)`; the smoke test uses
 
 ## How it fits
 - `targets.py` imports `phi_box`, `prior_moments` and `SimulationConfig` from `dataset/`; `main.py` also uses `dataset.main.generate_linear_debug` and `sample_reference_posterior`.
-- Nothing imports `mcmc/` yet. A Heston target and the particle filter (PMMH, the planned baseline) are future additions.
-- The notebook `dram_linear_debug.ipynb` imports `run_linear_debug`, `DRAMConfig`, `SimulationConfig` and `phi_box`; its reworked version (inference report) is staged, not yet committed.
+- No other package module imports `mcmc/` yet; only the notebook and the tests do. A Heston target and the particle filter (PMMH, the planned baseline) are future additions.
+- The notebook `dram_linear_debug.ipynb` imports `run_linear_debug`, `DRAMConfig`, `SimulationConfig` and `phi_box`; it is the lean inference report (committed).
 - Tests: `../../tests/one_asset_model/mcmc/test_dram.py`.
 
 ## Usage

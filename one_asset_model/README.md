@@ -26,8 +26,8 @@ None at package level. Parameter order `(v_0, kappa, theta, xi, rho)` is used th
 - **Agreed direction** (see `studies/reading_list.md`): the MCMC baseline and flow matching share the same data and the same option pricer, for a fair comparison. This is not implemented yet.
 
 ## How it fits
-- `dataset/` is the first component rebuilt from `legacy/`. Its smoke test imports `legacy.data_generation_underlying` lazily; the notebook `dataset/underlying_visualiser.ipynb` and `mcmc/` import it.
-- `mcmc/` holds the DRAM sampler and imports the config, prior and linear debug problem from `dataset/`; `flow_matching/` contains only a `README.md` stub ("filled as we rebuild from `../legacy/`").
+- `dataset/` is the first component rebuilt from `legacy/`. Its smoke test imports `legacy.data_generation_underlying` lazily; the notebook `dataset/underlying_visualiser.ipynb` imports it, and `mcmc/` imports `dataset/`.
+- `mcmc/` holds the DRAM sampler and imports the config, prior and linear debug problem from `dataset/` (nothing imports `mcmc/` back yet, except its notebook and tests); `flow_matching/` contains only a `README.md` stub ("filled as we rebuild from `../legacy/`").
 - `studies/` is reference material; nothing imports it.
 - Tests live in `../tests/one_asset_model/`, mirroring this tree (currently `legacy/` and `mcmc/`).
 
