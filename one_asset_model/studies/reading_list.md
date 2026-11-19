@@ -50,4 +50,21 @@ Reading order: B3 → A1 (sections 1–2) → B4 → C6 → A2 → C7 → D8 →
 14. **Wildberger et al. (2023)**, *Flow Matching for Scalable Simulation-Based Inference*, NeurIPS.
     https://arxiv.org/abs/2305.17161. Read: §1–3, calibration experiments.
 
+## F. MCMC sampler: DRAM (first sampler built)
+15. **Haario, Laine, Mira & Saksman (2006)**, *DRAM: Efficient adaptive MCMC*, Statistics and Computing 16, 339-354.
+    https://doi.org/10.1007/s11222-006-9438-0. Read: §1-3. The reference we implement.
+16. **Tierney & Mira (1999)**, *Some adaptive Monte Carlo methods for Bayesian inference*, Statistics in Medicine 18, 2507-2515.
+    Delayed rejection. Read: the delayed-rejection section.
+17. **Mira (2001)**, *On Metropolis-Hastings algorithms with delayed rejection*, Metron 59, 231-241.
+    Why delayed rejection never increases asymptotic variance (Peskun ordering).
+18. **Haario, Saksman & Tamminen (2001)**, *An adaptive Metropolis algorithm*, Bernoulli 7(2), 223-242.
+    https://doi.org/10.2307/3318737. Adaptive covariance and ergodicity. Read: §1-3.
+19. **Wang et al. (2020)**, *Structural damage detection based on variational Bayesian inference and delayed rejection adaptive Metropolis*,
+    Structural Health Monitoring 20(4). PDF in this folder. Application only; its printed general Metropolis-Hastings ratio has the proposal densities inverted and
+    its delayed-rejection step 6 writes "rejection ratio xi_2" for 1 - xi_2, so do not take formulas from it.
+20. **Flegal, Haran & Jones (2008)**, *Markov chain Monte Carlo: can we trust the third significant figure?*, Statistical Science 23(2), 250-260.
+    Batch-means effective sample size.
+
+DRAM is the first sampler built, on the linear debug problem. Particle marginal Metropolis-Hastings (section D) remains the planned baseline once the particle filter exists.
+
 Untracked local PDFs in this folder (`2507.08482v1.pdf`, `Flow_matching.pdf`) are not yet reviewed.

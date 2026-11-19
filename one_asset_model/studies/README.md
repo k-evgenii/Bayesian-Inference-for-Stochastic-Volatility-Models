@@ -7,9 +7,9 @@ Studies and papers we reference for the single-asset Heston model: currently one
 | Entry | Description |
 |---|---|
 | `README.md` | This file. |
-| `reading_list.md` | Annotated reading list (14 references in sections A–E) with the agreed design it supports and a reading order. |
+| `reading_list.md` | Annotated reading list (20 references in sections A–F) with the agreed design it supports and a reading order. |
 
-Local only, not tracked by git: `2507.08482v1.pdf` and `Flow_matching.pdf` (papers not yet reviewed; `reading_list.md` says so).
+Local only, not tracked by git (`.gitignore` ignores `studies/`): `2507.08482v1.pdf` and `Flow_matching.pdf` (papers not yet reviewed), the Wang et al. (2020) PDF cited as entry 19, and `cos_method_explained.tex` with its LaTeX build files.
 
 ## Key functions and classes
 None; the folder holds no code.
@@ -27,6 +27,8 @@ Recorded in `reading_list.md` as "agreed design (to be implemented next)":
 - **Clean option price**: the Heston (1993) formula in the Albrecher et al. (2007) form, used for both the data and the MCMC likelihood, so both methods share one pricing function `g`. The Monte Carlo pricer is kept only as a validation check.
 - **MCMC baseline**: particle marginal Metropolis–Hastings, with a particle filter for the hidden `v_t`.
 - **OTFM**: flow matching conditioned on the data (likelihood-free).
+- **DRAM first**: the DRAM sampler (section F) is built first, on the linear debug problem; PMMH stays the planned baseline once a particle filter exists.
+- Entry 19 (Wang et al.) is application only; the list flags errors in its formulas, so take no formulas from it.
 
 ## Reading list at a glance
 
@@ -37,12 +39,13 @@ Recorded in `reading_list.md` as "agreed design (to be implemented next)":
 | C | Observation noise, implied volatility | 6–7 (Hull; Eraker 2004) |
 | D | MCMC with hidden variance | 8–10 (Doucet & Johansen; Andrieu et al.; Jacquier et al.) |
 | E | Flow matching for inference | 11–14 (Cranmer et al.; Lipman et al.; Tong et al.; Wildberger et al.) |
+| F | MCMC sampler: DRAM | 15–20 (Haario et al. 2006 and 2001; Tierney & Mira; Mira; Wang et al.; Flegal et al.) |
 
 Suggested order: B3 → A1 (§1–2) → B4 → C6 → A2 → C7 → D8 → D9 → E11 → E12–14.
 
 ## How it fits
 - Reference material only: nothing imports from here.
-- It motivates the rebuild of `../mcmc/` (D), `../flow_matching/` (E) and the option part of `../dataset/` (B, C).
+- It motivates the rebuild of `../mcmc/` (D, F; `dram.py` implements entry 15), `../flow_matching/` (E) and the option part of `../dataset/` (B, C).
 - `A2` is the source of the full-truncation scheme that `../dataset/simulation.py` implements as `full_truncation_step`.
 
 ## Usage

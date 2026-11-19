@@ -12,7 +12,7 @@ Python package for Bayesian inference of single-asset Heston parameters `(v_0, Î
 | `dataset/` | Rebuilt data generation: config, truncated Gaussian prior, Euler path simulation, strike grid, ground-truth corners, linear-Gaussian debugging problem, `generate` pipelines, and a visual-debugging notebook (`underlying_visualiser.ipynb`). |
 | `flow_matching/` | Placeholder (README stub only) for the rebuilt flow-matching posterior. |
 | `mcmc/` | DRAM sampler (`dram.py`, target-agnostic), `config.py`, `targets.py` (prior and linear-debug log posteriors), `main.py` (`run_linear_debug` and a known-answer smoke test), and the notebook `dram_linear_debug.ipynb`; no Heston target yet. |
-| `studies/` | Reading list (`reading_list.md`) with the agreed observation, pricer and inference design; no code. |
+| `studies/` | Reading list (`reading_list.md`, sections Aâ€“F, incl. DRAM references) with the agreed observation, pricer and inference design; no code. |
 
 ## Key functions and classes
 None at package level: `__init__.py` is empty and re-exports nothing. Import from the child folders; see [`dataset/README.md`](dataset/README.md) and [`legacy/README.md`](legacy/README.md).

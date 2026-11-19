@@ -1,6 +1,6 @@
 # Bayesian-Inference-for-Stochastic-Volatility-Models
 **Research goal:** Compare classical sampling (MCMC) and learned methods (optimal-transport flow matching) for Bayesian inference of Heston stochastic-volatility parameters from spot paths and option prices.
-**Current stage:** Branch `stage-1/one-asset-model`: the single-asset legacy pipeline is being rebuilt into per-component folders; `dataset/` is rebuilt, with ground-truth parameters, a linear debug problem and a visualiser notebook ; `studies/` holds a reading list with the agreed observation, pricer and inference design; `mcmc/` has a target-agnostic DRAM sampler with a known-answer run on the linear debug problem and unit tests (latest commit "Add DRAM unit tests"; no Heston target yet); `flow_matching/` is still a placeholder.
+**Current stage:** Branch `stage-1/one-asset-model`: the single-asset legacy pipeline is being rebuilt into per-component folders; `dataset/` is rebuilt, with ground-truth parameters, a linear debug problem and a visualiser notebook ; `studies/` holds a reading list with the agreed observation, pricer and inference design; `mcmc/` has a target-agnostic DRAM sampler with a known-answer run on the linear debug problem, unit tests and a debug notebook (latest commit "Add DRAM linear debug notebook"; no Heston target yet); `flow_matching/` is still a placeholder.
 
 ## Repository guide
 
@@ -12,7 +12,7 @@
 │   ├── flow_matching/       # (placeholder) rebuilt flow-matching posterior
 │   ├── legacy/              # original pipeline: simulator, pricers, dataset, OTFM, notebook
 │   ├── mcmc/                # DRAM sampler, targets, linear-debug known-answer run
-│   └── studies/             # reading list for the studies we reference (no code)
+│   └── studies/             # reading list (sections A–F) for the studies we reference (no code)
 ├── tests/
 │   └── one_asset_model/     # tests mirroring the package
 │       ├── legacy/          # pytest suite for one_asset_model/legacy
