@@ -1,0 +1,77 @@
+\documentclass[11pt]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage[hidelinks]{hyperref}
+
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\N}{\mathcal{N}}
+
+\begin{document}
+
+\title{Mathematical Checks of the Heston Option-Pricing Layer}
+\date{}
+\maketitle
+
+\section{Setting}
+
+The checks concern the pricing of European options under the Heston model with parameters $(v_0,\kappa,\theta,\xi,\rho)$, net drift $b=r-q$, rate $r$, time to maturity $\tau$ and strike-to-spot ratio $R=K/S_t$, with $x=\ln(1/R)$. Let $\varphi_{\rm cf}(w)=\E[e^{\mathrm i w\ln(S_{t+\tau}/S_t)}\mid v_t=v]$ be the characteristic function of the log-return, with cumulants $c_1,c_2$ defined by $\log\varphi_{\rm cf}(w)=\mathrm i c_1w-\tfrac12c_2w^2+O(w^3)$. Prices are quoted per unit spot, so every quote is a dimensionless number. The COS method approximates the put price per unit spot by a cosine series with $N_{\cos}$ terms on a truncation interval $[a,b]$ whose half-width is a multiple $\Lambda$ of $\sqrt{|c_2|}$; its payoff coefficients are $U_k=\tfrac{2}{b-a}(-\chi_k+\psi_k)$ with $\chi_k=\int_a^0e^y\cos(w_k(y-a))dy$, $\psi_k=\int_a^0\cos(w_k(y-a))dy$, $w_k=k\pi/(b-a)$.
+
+Each check below is an identity or an independent computation that the implemented quantity must reproduce, up to a stated numerical tolerance.
+
+\section{Characteristic function}
+
+\paragraph{Normalisation and martingale property.}
+For every parameter choice a characteristic function satisfies $\varphi_{\rm cf}(0)=1$. Moreover the discounted price is a martingale under the risk-neutral measure, $\E[S_{t+\tau}/S_t]=e^{b\tau}$, which is the identity $\varphi_{\rm cf}(-\mathrm i)=e^{b\tau}$ (evaluation at the imaginary frequency $-\mathrm i$ gives $\E[e^{\ln(S_{t+\tau}/S_t)}]$). Both identities are tested at one fixed parameter set with non-zero drift.
+
+\paragraph{Cumulants.}
+The closed-form $c_1$ and $c_2$ must equal the derivatives of $\log\varphi_{\rm cf}$ at $0$. Since $\log\varphi_{\rm cf}(0)=0$, the central differences with step $h$ satisfy
+\begin{equation}
+  c_1\approx\operatorname{Im}\frac{\log\varphi_{\rm cf}(h)-\log\varphi_{\rm cf}(-h)}{2h},\qquad
+  c_2\approx-\operatorname{Re}\frac{\log\varphi_{\rm cf}(h)+\log\varphi_{\rm cf}(-h)}{h^2},
+\end{equation}
+with truncation errors $O(h^2)$ (the odd Taylor terms cancel in the sum and the even ones in the difference). The comparison is made at every grid maturity for parameter vectors drawn from the prior, with a relative tolerance plus a small absolute floor.
+
+\section{COS building blocks}
+
+\paragraph{Payoff coefficients.}
+The closed forms of $\chi_k$ and $\psi_k$ (hence of $U_k$) are compared with numerical quadrature of the defining integrals over $[a,0]$ on a fixed interval $[a,b]$ with $a<0<b$, for several indices $k$ including $k=0$, where $\psi_0=-a$ is a special case of $\sin(-w_ka)/w_k$.
+
+\paragraph{Published benchmark.}
+The COS price of an at-the-money put with $r=q=0$ and $S=K$ (put and call coincide by parity) is compared with the published Heston benchmark values of Fang and Oosterlee (2008) for maturities $T=1$ and $T=10$, to a small absolute tolerance after multiplying the price per unit spot by $S=100$. This is an external check of the whole chain characteristic function $\to$ cumulants $\to$ interval $\to$ series.
+
+\paragraph{Independent integral representation.}
+For $r=q=b=0$ the Lewis (2001) formula gives the call price per unit spot,
+\begin{equation}
+  \frac{C}{S}=1-\frac{\sqrt{R}}{\pi}\int_0^\infty\frac{\operatorname{Re}\bigl[e^{\mathrm i u x}\,\varphi_{\rm cf}(u-\tfrac{\mathrm i}{2})\bigr]}{u^2+\tfrac14}\,du,
+  \label{eq:lewis}
+\end{equation}
+with $x=\ln(1/R)$, the characteristic function being evaluated on the line $\operatorname{Im}w=-\tfrac12$. Put--call parity per unit spot with $r=q=0$ gives the reference put $P/S=C/S-1+R$. This integral is a different representation from the cosine series, so agreement of the COS put with \eqref{eq:lewis} at a selection of parameters, maturities and strikes (with $v_0=\theta$ for simplicity) validates the pricer independently of any shared approximation. The integral is evaluated by adaptive quadrature on $[0,\infty)$ truncated at a large cut-off, split into pieces of growing width.
+
+\paragraph{Convergence in the extreme parameters.}
+The COS price depends on the pair $(N_{\cos},\Lambda)$. Its error is measured against a much more accurate setting $(N_{\cos}',\Lambda')$ with $N_{\cos}'\gg N_{\cos}$ and $\Lambda'>\Lambda$, over the $32$ corners of the shrunken parameter box (the ground-truth corners, where $\varphi^\ast=\mu+s\omega\sigma$ with $s\in\{\pm1\}^5$), which are the extreme parameter combinations of the prior, and over initial variances $v_0=m\,\theta$ for several multipliers $m\ge0$ (zero, below, at and above the long-run level), for all maturities and strikes. The maximum absolute difference over all quotes must stay below a tolerance.
+
+\section{Surfaces}
+
+\paragraph{No-arbitrage shape.}
+Surfaces are priced from simulated Heston paths. Each quote per unit spot must be finite and, for the chosen $q=0$, lie in $[0,1]$: puts are bounded by $Re^{-r\tau}\le1$ for $R\le1$ (the put columns have $z<0$, hence $R<1$ up to the forward drift) and calls by $e^{-q\tau}$. Furthermore, a put is non-decreasing and a call is non-increasing in the strike,
+\begin{equation}
+  \frac{\partial P}{\partial K}\ge0,\qquad \frac{\partial C}{\partial K}\le0,
+\end{equation}
+so along every maturity the put columns ($z<0$) must increase and the call columns ($z\ge0$) must decrease with $z$, up to a rounding tolerance.
+
+\paragraph{Backends.}
+The same mathematical recursion is evaluated in two floating-point backends (host and accelerator); the quotes must agree up to the rounding level.
+
+\section{Observation noise}
+
+The observed quote is $q^{\rm obs}=q^{\rm clean}e^{s\varepsilon}$ on the masked entries, $\varepsilon\sim\N(0,1)$, and equals $q^{\rm clean}$ elsewhere, where the mask is Bernoulli with success probability $\eta$. The following properties are verified on a large synthetic sample of positive quotes.
+\begin{itemize}
+  \item For $\eta=1$ the log-ratio $\log(q^{\rm obs}/q^{\rm clean})$ is distributed as $\N(0,s^2)$: its sample mean is within three standard errors $s/\sqrt{n}$ of $0$ and its sample standard deviation is within a small relative tolerance of $s$.
+  \item For $\eta=\tfrac12$ the empirical fraction of masked entries is close to $\tfrac12$, every masked entry is changed and every unmasked entry is left exactly unchanged.
+  \item For $s=0$ the map is the identity.
+  \item \emph{Independence of the chunking.} The mask and the noise are generated by two streams and consumed in path order. Because a stream fills a multi-dimensional array in a fixed (row-major) order, drawing the arrays for consecutive blocks of paths from the same, in-place consumed, streams yields the same values as one draw for all paths. Hence the noisy array is identical for any block size.
+\end{itemize}
+
+\end{document}

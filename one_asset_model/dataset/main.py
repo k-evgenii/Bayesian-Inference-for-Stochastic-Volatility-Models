@@ -11,13 +11,18 @@ Pipeline position: top level of the dataset package; it consumes `config`, `prio
 pricing, flow matching, MCMC) are fed.
 
 Functions:
-    _streams  - one seed -> four independent generators (prior, paths, truth, linear).
+    _streams  - one seed -> six independent generators (prior, paths, truth, linear, option mask, option noise).
     generate  - config -> dict with parameters, prices, variances, times, strikes,
                 ground-truth parameters, config.
     generate_linear_debug - config -> dict with the linear-Gaussian debugging dataset.
     _same     - exact equality of two generate() outputs (parameters, prices, variances).
     main      - smoke test: shape/validity, reproducibility, stream separation,
-                martingale property and equivalence with the legacy generator.
+                martingale property, equivalence with the legacy generator, ground-truth
+                corners, the linear-Gaussian problem and a tiny option-dataset build
+                (shapes, noise mask, reproducibility).
+
+The option dataset itself is written by `build_options.build`, which calls `generate` and then
+prices and perturbs the quotes; `generate` does not price options.
 """
 
 from __future__ import annotations
@@ -29,7 +34,10 @@ from dataclasses import replace
 import numpy as np
 
 from one_asset_model.dataset.config import SimulationConfig, TimeGridConfig
-from one_asset_model.dataset.ground_truth import corner_parameters, ground_truth_parameters
+from one_asset_model.dataset.ground_truth import (
+    corner_parameters,
+    ground_truth_parameters,
+)
 from one_asset_model.dataset.linear_debug import (
     design_matrix,
     gaussian_posterior,
@@ -43,22 +51,29 @@ from one_asset_model.dataset.strike_grid import strike_grid
 
 
 def _streams(cfg: SimulationConfig) -> list[np.random.Generator]:
-    """One seed -> four independent generators: prior, paths, ground truth, linear debug.
+    """One seed -> six independent generators: prior, paths, ground truth, linear debug, option mask, option noise.
 
     SeedSequence.spawn(k) children do not depend on k, so adding a stream never changes
-    the earlier ones.
+    the earlier ones (streams 5 and 6 were appended for the option noise). Each stream is
+    statistically independent of the others, so e.g. changing the time grid (which changes how
+    many numbers the path stream consumes) cannot shift the prior draws.
 
     Args:
         cfg: run configuration (only cfg.seed is used).
     Returns:
-        list of four numpy Generators, in the order [prior, paths, ground truth, linear debug].
+        list of six numpy Generators, in the order
+        [prior, paths, ground truth, linear debug, option noise mask, option noise values].
     """
-    return [np.random.default_rng(s) for s in np.random.SeedSequence(cfg.seed).spawn(4)]
+    return [np.random.default_rng(s) for s in np.random.SeedSequence(cfg.seed).spawn(6)]
 
 
 def generate(cfg: SimulationConfig) -> dict:
     """Run the pipeline. One seed -> independent streams (prior, paths, truth), so changing
     the time grid or path settings never changes the parameter draws.
+
+    Steps: draw Heston parameters (v_0, kappa, theta, xi, rho) from the prior, simulate
+    Euler-Maruyama paths of (S_t, v_t) for each draw, build the strike grid, and draw the
+    ground-truth parameter rows used as test cases for inference.
 
     Args:
         cfg: full run configuration (seed, n_paths, prior, grid, market, options).
@@ -73,7 +88,7 @@ def generate(cfg: SimulationConfig) -> dict:
             truth_corner_id:  (n_truth,) corner index of each ground-truth row.
             config:     cfg.to_dict(), so the run can be regenerated.
     """
-    prior_rng, path_rng, truth_rng, _ = _streams(cfg)     # 4th (linear-debug) stream unused here
+    prior_rng, path_rng, truth_rng, _, _, _ = _streams(cfg)     # linear-debug and option-noise streams unused here
     parameters = sample_parameters(cfg.prior, cfg.n_paths, cfg.n_assets, prior_rng)
     prices, variances = simulate_paths(cfg, parameters, path_rng)
     truth_parameters, truth_corner_id = ground_truth_parameters(cfg, truth_rng)
@@ -92,6 +107,11 @@ def generate(cfg: SimulationConfig) -> dict:
 def generate_linear_debug(cfg: SimulationConfig) -> dict:
     """Linear-Gaussian debugging dataset S_hat = A phi + eps with its exact posterior.
 
+    A toy inverse problem with a known answer: phi (5 transformed Heston parameters) is observed
+    through a fixed random matrix A plus Gaussian noise eps. Since the posterior is Gaussian and
+    known in closed form, it can be used to check that an inference method (e.g. flow matching) is
+    correct before moving to the real Heston simulator.
+
     Uses only the fourth seed stream, so it is independent of `generate`.
 
     Args:
@@ -106,7 +126,7 @@ def generate_linear_debug(cfg: SimulationConfig) -> dict:
     A = design_matrix(cfg, rng)
     phi_train, s_hat_train = make_training_pairs(cfg, A, rng)
     phi_star, s_hat_test = make_test_observations(cfg, A, rng)
-    post_mean, post_cov = gaussian_posterior(cfg, A, s_hat_test)
+    post_mean, post_cov = gaussian_posterior(cfg, A, s_hat_test)    # covariance is the same for every test observation
     return {
         "A": A,
         "phi_train": phi_train,
@@ -121,8 +141,12 @@ def generate_linear_debug(cfg: SimulationConfig) -> dict:
 def _same(a: dict, b: dict) -> bool:
     """True if two `generate` outputs agree bit-for-bit on parameters, prices and variances.
 
+    Used to compare runs: same seed must give True, a different seed False.
+
     Args:
         a, b: dicts returned by `generate`.
+    Returns:
+        bool.
     """
     return all(np.array_equal(a[k], b[k]) for k in ("parameters", "prices", "variances"))
 
@@ -226,6 +250,32 @@ def main() -> int:
     )
     checks["linear: reproducible"] = np.array_equal(generate_linear_debug(cfg)["A"], lin["A"])
 
+    # 9. option dataset on a tiny config (4 paths, a surface every 63 days, cheap COS settings)
+    # (imports are local so the heavier option modules load only for this check)
+    from tempfile import TemporaryDirectory
+
+    from one_asset_model.dataset.build_options import build
+    from one_asset_model.dataset.config import (
+        COSConfig,
+        ObservationConfig,
+        OptionNoiseConfig,
+    )
+
+    tiny = replace(SimulationConfig(), n_paths=4, observation=ObservationConfig(every_days=63),
+                   cos=COSConfig(n_terms=256, range_multiplier=12.0),
+                   option_noise=OptionNoiseConfig(noisy_fraction=0.5))   # half the quotes noisy: tests both branches
+    with TemporaryDirectory() as t1, TemporaryDirectory() as t2:      # two separate builds to compare; folders are deleted on exit
+        o1, o2 = build(tiny, t1, backend="numpy"), build(tiny, t2, backend="numpy")   # numpy backend: runs without a GPU
+        qc, qn, mk = (np.asarray(o1[k]) for k in ("quotes_clean", "quotes", "noise_mask"))   # memmaps -> arrays, (4, 1, 9, 6, 7)
+        # shape = (paths, assets, surfaces, maturities, z values); 9 surfaces from a surface every 63 days, 6 maturities, 7 z values
+        checks["options: shapes"] = qc.shape == (4, 1, 9, 6, 7) == qn.shape == mk.shape and o1["obs_days"].shape == (9,)
+        checks["options: quotes finite and in [0, 1]"] = bool(np.isfinite(qn).all() and (qn >= 0).all() and (qc <= 1).all())
+        checks["options: noise only where the mask is True"] = bool(
+            mk.any() and not mk.all() and np.array_equal(qn[~mk], qc[~mk]) and bool((qn[mk] != qc[mk]).any())   # zero quotes stay zero under relative noise
+        )
+        checks["options: reproducible"] = all(np.array_equal(np.asarray(o1[k]), np.asarray(o2[k])) for k in ("quotes_clean", "quotes"))
+
+    # report: one line per check, then two diagnostics for eyeballing
     for name, ok in checks.items():
         print(f"[{'PASS' if ok else 'FAIL'}] {name}")
     print(f"\nmean S_T = {S_T.mean():.4f} (target {target:.4f}),  mean v_T = {V[:, 0, -1].mean():.4f}")
