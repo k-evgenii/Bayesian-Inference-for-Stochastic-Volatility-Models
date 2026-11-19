@@ -6,16 +6,29 @@
 
 | Entry | Description |
 |---|---|
-| `one_asset_model/` | Tests for the `one_asset_model` package (currently only its `legacy/` code). |
+| `one_asset_model/` | Tests for the `one_asset_model` package: `legacy/` code and the rebuilt `mcmc/` sampler. |
+
+## Key functions and classes
+None at this level (no test modules here); see the child folders.
+
+## Constants and defaults
+
+| Setting | Value | Meaning |
+|---|---|---|
+| `testpaths` | `["tests"]` | Where pytest looks for tests (`../pyproject.toml`). |
+| `pythonpath` | `["."]` | Repository root on the path, so `one_asset_model...` imports work. |
+
+## Design decisions
+- The test tree mirrors the code tree, so each component's tests sit in a matching folder.
 
 ## How it fits
-- Configured in `../pyproject.toml` (`testpaths = ["tests"]`, `pythonpath = ["."]`), so tests import `one_asset_model...` from the repository root.
+- Imports `one_asset_model...` from the repository root.
 - Nothing imports from here.
-
-## Maths
-No `notes.tex` at this level; see `one_asset_model/legacy/notes.tex` for the test maths.
 
 ## Usage
 ```
 uv run pytest
 ```
+
+## Maths
+No `notes.tex` at this level; see `one_asset_model/legacy/notes.tex` and `one_asset_model/mcmc/notes.tex`.

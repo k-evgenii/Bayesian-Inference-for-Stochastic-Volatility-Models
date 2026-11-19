@@ -11,10 +11,10 @@
 │   ├── dataset/             # rebuilt data generation: config, prior, Euler simulation, strike grid, ground truth, linear debug, visualiser notebook
 │   ├── flow_matching/       # (placeholder) rebuilt flow-matching posterior
 │   ├── legacy/              # original pipeline: simulator, pricers, dataset, OTFM, notebook
-│   ├── mcmc/                # DRAM sampler, targets, linear-debug known-answer run, comparison notebook
+│   ├── mcmc/                # DRAM sampler, targets, linear-debug known-answer run
 │   └── studies/             # reading list for the studies we reference (no code)
 ├── tests/
-│   └── one_asset_model/
+│   └── one_asset_model/     # tests mirroring the package
 │       ├── legacy/          # pytest suite for one_asset_model/legacy
 │       └── mcmc/            # pytest suite for the DRAM sampler
 └── pyproject.toml           # dependencies and pytest config

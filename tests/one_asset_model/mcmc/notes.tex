@@ -1,0 +1,51 @@
+\documentclass{article}
+\usepackage{amsmath,amssymb,amsthm,hyperref}
+\title{Verification of the Delayed-Rejection Adaptive Metropolis Sampler}
+\date{}
+\begin{document}
+\maketitle
+
+\section{Setting}
+The sampler targets a density $\pi$ on the transformed parameter space $\varphi\in\mathbb{R}^{P}$ (here $P=5$ for the Heston parameters $\kappa,\theta,\xi,\rho$ and the remaining one), restricted to a prior box $B\subset\mathbb{R}^P$; outside $B$ the log target is $-\infty$. The tests check each mathematical ingredient of the sampler on targets with known answers.
+
+\section{Delayed-rejection acceptance probability}
+From the current state $\varphi$, a first proposal $y_1\sim\mathcal N(\varphi,\Sigma_1)$ is accepted with the symmetric Metropolis probability
+\[
+\alpha_1(x,y)=\min\bigl(1,\pi(y)/\pi(x)\bigr).
+\]
+If $y_1$ is rejected, a second proposal $y_2\sim\mathcal N(\varphi,\Sigma_2)$ with $\Sigma_2=\gamma\Sigma_1$, $\gamma\in(0,1)$, is tried. The Tierney--Mira second-stage probability is
+\[
+\alpha_2(\varphi,y_1,y_2)=\min\Bigl(1,\;
+\frac{\pi(y_2)\,q_1(y_2,y_1)\,q_2(y_2,\varphi)\,\bigl[1-\alpha_1(y_2,y_1)\bigr]}
+{\pi(\varphi)\,q_1(\varphi,y_1)\,q_2(\varphi,y_2)\,\bigl[1-\alpha_1(\varphi,y_1)\bigr]}\Bigr),
+\]
+where $q_i(x,\cdot)=\mathcal N(x,\Sigma_i)$ densities. The test compares the implementation with this ratio evaluated by brute force with all four proposal densities (no cancellation of the symmetric factors assumed), for random SPD $\Sigma_1$ and Gaussian targets. Guarding against an inverted ratio is the purpose of this check.
+
+Boundary cases: if $\pi(y_2)=0$ then $\alpha_2=0$; if $\pi(y_2)\ge\pi(y_1)$ then $\alpha_1(y_2,y_1)=1$, the reverse bracket vanishes and $\alpha_2$ is $0$ (ratio $\to$ numerator zero); if $\pi(y_1)=0$ (the first proposal outside the support) then $\alpha_1(\varphi,y_1)=0$ and $\alpha_2$ is finite.
+
+\section{Recursive moments for adaptation}
+Adaptation uses the empirical covariance of the chain. With $n$ samples $x_1,\dots,x_n$, mean $m_n$ and scatter $S_n=\sum_{i\le n}(x_i-m_n)(x_i-m_n)^\top$, the Welford recursion is
+\[
+m_n=m_{n-1}+\tfrac1n(x_n-m_{n-1}),\qquad
+S_n=S_{n-1}+\tfrac{n-1}{n}(x_n-m_{n-1})(x_n-m_{n-1})^\top ,
+\]
+and the sample covariance is $S_n/(n-1)$. The test checks that these equal the batch mean and batch covariance to machine precision.
+
+\section{Convergence checks}
+\paragraph{Plain Metropolis in one dimension.} With neither delayed rejection nor adaptation, random-walk Metropolis targets $\mathcal N(1,2^2)$. After burn-in the sample mean must lie within $4$ Monte Carlo standard errors of $1$, where the standard error uses the effective sample size, $\mathrm{se}=\sqrt{\widehat{\mathrm{Var}}(x)/\mathrm{ESS}}$, and the sample standard deviation must be within $10\%$ of $2$.
+
+\paragraph{Truncated Gaussian reference.} The linear-Gaussian test problem has an exact Gaussian posterior $\mathcal N(\mu,\Sigma)$ in $\varphi$-space; under the box prior it becomes this Gaussian truncated to $B$, which can be sampled exactly (independent reference sample of size $N_{\rm ref}$). The problem is built around a corner of the $2^5$ corners of the box (two are tested), so that truncation is strongly active and the target is far from Gaussian. The full sampler is compared with the reference coordinatewise: for each coordinate $j$,
+\[
+\bigl|\bar x_j-\bar r_j\bigr|<3\sqrt{\widehat{\sigma}_{x,j}^2/\mathrm{ESS}_j+\widehat{\sigma}_{r,j}^2/N_{\rm ref}},
+\qquad
+\Bigl|\widehat{\sigma}_{x,j}/\widehat{\sigma}_{r,j}-1\Bigr|<0.05 ,
+\]
+the first being a combined standard error of a difference of independent means (chain part through the effective sample size).
+
+\section{Configuration validity}
+The admissible settings satisfy: positive number of steps, burn-in not exceeding the number of steps, positive initial scale and covariance scale, positive regularisation $\epsilon$ added to the adapted covariance, an adaptation start beyond a minimal threshold, and a delayed-rejection shrink factor $\gamma\in(0,1)$ (open interval). Violations are rejected.
+
+\section{Reproducibility and independent random streams}
+The chain is a deterministic function of the simulation seed and the sampler seed. The tests assert: identical seeds give identical chains; a different sampler seed gives a different chain; and changing the size of the reference sample leaves the chain unchanged, i.e.\ the chain's random stream is statistically independent of (separately seeded from) the stream used to draw the reference sample.
+
+\end{document}
