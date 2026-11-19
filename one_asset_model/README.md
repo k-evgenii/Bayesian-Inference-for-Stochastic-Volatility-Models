@@ -11,7 +11,7 @@ Python package for Bayesian inference of single-asset Heston parameters `(v_0, Î
 | `legacy/` | Original working pipeline (simulator, Fourier and Monte Carlo pricers, dataset writer, OTFM posterior) that we rebuild from. |
 | `dataset/` | Rebuilt data generation: config, truncated Gaussian prior, Euler path simulation, strike grid, ground-truth corners, linear-Gaussian debugging problem, `generate` pipelines, and a visual-debugging notebook (`underlying_visualiser.ipynb`). |
 | `flow_matching/` | Placeholder (README stub only) for the rebuilt flow-matching posterior. |
-| `mcmc/` | Placeholder (README stub only) for the likelihood-based MCMC baseline. |
+| `mcmc/` | DRAM sampler (`dram.py`, target-agnostic), `config.py`, `targets.py` (prior and linear-debug log posteriors), `main.py` known-answer smoke test, and the notebook `dram_linear_debug.ipynb`; no Heston target yet. |
 | `studies/` | Reading list (`reading_list.md`) with the agreed observation, pricer and inference design; no code. |
 
 ## Key functions and classes
@@ -27,9 +27,9 @@ None at package level. Parameter order `(v_0, kappa, theta, xi, rho)` is used th
 
 ## How it fits
 - `dataset/` is the first component rebuilt from `legacy/`. Its smoke test imports `legacy.data_generation_underlying` lazily; the notebook `dataset/underlying_visualiser.ipynb` imports `dataset/`. No other code imports it yet.
-- `flow_matching/` and `mcmc/` contain only a `README.md` stub ("filled as we rebuild from `../legacy/`").
+- `mcmc/` holds the DRAM sampler and imports the prior and linear debug problem from `dataset/`; `flow_matching/` contains only a `README.md` stub ("filled as we rebuild from `../legacy/`").
 - `studies/` is reference material; nothing imports it.
-- Tests live in `../tests/one_asset_model/`, mirroring this tree (currently only `legacy/`).
+- Tests live in `../tests/one_asset_model/`, mirroring this tree (currently `legacy/` and `mcmc/`).
 
 ## Usage
 ```python

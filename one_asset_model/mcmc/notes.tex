@@ -1,0 +1,78 @@
+\documentclass[11pt]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage[hidelinks]{hyperref}
+
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\N}{\mathcal{N}}
+
+\begin{document}
+
+\title{Delayed Rejection Adaptive Metropolis}
+\date{}
+\maketitle
+
+\section{Sampling targets}
+
+The sampler works in the transformed space $\varphi\in\R^P$ (the transformed Heston parameters, $P=5$). The prior is a diagonal Gaussian $\N(\mu,\operatorname{diag}(\sigma^2))$ truncated to a box $[\ell,u]\subset\R^P$:
+\begin{equation}
+  \log p(\varphi)=-\tfrac12\sum_{j=1}^P\Bigl(\frac{\varphi_j-\mu_j}{\sigma_j}\Bigr)^2+\text{const}\quad\text{on the box},\qquad p=0\ \text{outside}.
+\end{equation}
+The only target is the linear-Gaussian test problem: an observation $\hat s\in\R^d$ is modelled as $\hat s=A\varphi+\varepsilon$, $A\in\R^{d\times P}$, $\varepsilon\sim\N(0,\sigma_\varepsilon^2 I_d)$. Then, up to a constant,
+\begin{equation}
+  \log\pi(\varphi\mid\hat s)=\log p(\varphi)-\frac{\|\hat s-A\varphi\|^2}{2\sigma_\varepsilon^2}.
+\end{equation}
+Without truncation the posterior is the conjugate Gaussian $\N(m,\Sigma)$ with $\Sigma^{-1}=\Sigma_0^{-1}+A^\top A/\sigma_\varepsilon^2$ and $m=\Sigma(\Sigma_0^{-1}\mu+A^\top\hat s/\sigma_\varepsilon^2)$, $\Sigma_0=\operatorname{diag}(\sigma^2)$. With the box, the exact posterior is $\N(m,\Sigma)$ truncated to the box, which gives a known-answer reference for the chain. The target is deterministic and equals $-\infty$ outside the box. The chain starts at the prior centre $\mu$, which lies inside the box but is neither the truth nor the posterior mean.
+
+\section{Metropolis--Hastings}
+
+Let $\pi$ be a density on $\R^P$ known up to a constant, $\pi(\phi)\propto q(\phi)$. Given a proposal density $S(y\mid x)$, the Metropolis--Hastings step from $x$ proposes $y\sim S(\cdot\mid x)$ and accepts it with probability
+\begin{equation}
+  \alpha_1(x,y)=\min\Bigl\{1,\;\frac{q(y)\,S(x\mid y)}{q(x)\,S(y\mid x)}\Bigr\},
+\end{equation}
+otherwise the chain stays at $x$ (a uniform $u$ is drawn and $y$ is accepted if $u<\alpha_1$). The factor $S(x\mid y)/S(y\mid x)$ compares the reversed move with the forward move; the constant of $q$ cancels. This choice gives detailed balance
+\begin{equation}
+  \pi(x)\,S(y\mid x)\,\alpha_1(x,y)=\pi(y)\,S(x\mid y)\,\alpha_1(y,x).
+\end{equation}
+For a Gaussian random walk $S(y\mid x)=\N(y;x,C)$, i.e.\ $y=x+Lz$ with $LL^\top=C$, $z\sim\N(0,I)$, the proposal is symmetric and $\alpha_1(x,y)=\min\{1,q(y)/q(x)\}$; a candidate outside the support ($q(y)=0$) is never accepted. With both adaptation and delayed rejection off, this is plain random-walk Metropolis.
+
+\section{Delayed rejection}
+
+If the first candidate $y_1\sim S_1(\cdot\mid x)=\N(x,C)$ is rejected, a second candidate $y_2\sim S_2(\cdot\mid x,y_1)$ is tried. Reversibility is kept by requiring detailed balance on whole two-stage paths: the probability of starting at $x$, proposing $y_1$, being rejected and moving to $y_2$ must equal that of the reversed path starting at $y_2$, proposing $y_1$, being rejected and moving to $x$. This gives
+\begin{equation}
+  \alpha_2(x,y_1,y_2)=\min\Bigl\{1,\;
+  \frac{q(y_2)\,S_1(y_1\mid y_2)\,S_2(x\mid y_1,y_2)\,\bigl[1-\alpha_1(y_2,y_1)\bigr]}
+       {q(x)\,S_1(y_1\mid x)\,S_2(y_2\mid x,y_1)\,\bigl[1-\alpha_1(x,y_1)\bigr]}\Bigr\}.
+\end{equation}
+The factor $1-\alpha_1$ is the probability that the first try fails. With $S_2(\cdot\mid x,y_1)=\N(x,\gamma C)$, $0<\gamma<1$ (a smaller, more cautious step centred at the current state), the second-stage densities are equal, $\N(y_2;x,\gamma C)=\N(x;y_2,\gamma C)$, and cancel. The first-stage densities remain,
+\begin{equation}
+  \frac{\N(y_1;y_2,C)}{\N(y_1;x,C)}
+  =\exp\Bigl\{-\tfrac12\bigl[(y_1-y_2)^{\top}C^{-1}(y_1-y_2)-(y_1-x)^{\top}C^{-1}(y_1-x)\bigr]\Bigr\},
+\end{equation}
+since $y_1$ is at different distances from $y_2$ and from $x$. If $\alpha_1(y_2,y_1)=1$ the reversed path has probability zero and $\alpha_2=0$. The delayed-rejection chain is reversible with respect to $\pi$, and for a fixed $C$ it never has larger asymptotic variance than the chain without the second stage (Peskun ordering, Mira 2001).
+
+\section{Adaptive covariance}
+
+The proposal covariance is learned from the chain. With states $\phi_1,\dots,\phi_t$ (the starting state included, repeated states counted),
+\begin{equation}
+  C_t=s_P\,\widehat{\operatorname{Cov}}(\phi_1,\dots,\phi_t)+s_P\,\varepsilon\,I,
+  \qquad s_P=\frac{2.4^2}{P},
+\end{equation}
+once $t\ge N_t$; before that $C_t=C_0=\operatorname{diag}\bigl((c\,\sigma_j)^2\bigr)$, a fixed fraction $c$ of the prior standard deviations per coordinate. (Without adaptation $C_t=C_0$ throughout; with delayed rejection off this is adaptive Metropolis.) The term $\varepsilon I$ keeps $C_t$ positive definite. The mean and covariance obey the recursion
+\begin{equation}
+  m_t=m_{t-1}+\frac{\phi_t-m_{t-1}}{t},\qquad
+  M_t=M_{t-1}+(\phi_t-m_{t-1})(\phi_t-m_t)^{\top},\qquad
+  \widehat{\operatorname{Cov}}_t=\frac{M_t}{t-1}.
+\end{equation}
+The scale $s_P$ is the Gaussian-target optimum of Gelman, Roberts and Gilks (1996). Because $C_t$ depends on the past, the chain is not Markov; it remains ergodic when the adaptation diminishes (Haario, Saksman and Tamminen 2001). In DRAM, $C_t$ is the first-stage covariance and the second stage uses $\gamma C_t$. Each iteration thus draws $y_1=\phi+L_tz_1$, accepts with $\alpha_1$; if rejected, draws $y_2=\phi+\sqrt\gamma L_tz_2$ and accepts with $\alpha_2$; otherwise the state is repeated. The target must be evaluated exactly (deterministically), since $\alpha_2$ reuses the value at $y_1$.
+
+\section{Effective sample size}
+
+For post-burn samples $x_1,\dots,x_n$ of one coordinate, split into $b=\lfloor\sqrt n\rfloor$ batches of length $m=\lfloor n/b\rfloor$ with batch means $\bar x_1,\dots,\bar x_b$. The effective sample size is
+\begin{equation}
+  \mathrm{ESS}=\frac{n\,\widehat{\operatorname{Var}}(x)}{m\,\widehat{\operatorname{Var}}(\bar x_1,\dots,\bar x_b)},
+\end{equation}
+clipped to $[1,n]$. It estimates the number of independent draws with the same Monte Carlo variance for the mean.
+
+\end{document}
