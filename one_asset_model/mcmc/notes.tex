@@ -65,7 +65,7 @@ once $t\ge N_t$; before that $C_t=C_0=\operatorname{diag}\bigl((c\,\sigma_j)^2\b
   M_t=M_{t-1}+(\phi_t-m_{t-1})(\phi_t-m_t)^{\top},\qquad
   \widehat{\operatorname{Cov}}_t=\frac{M_t}{t-1}.
 \end{equation}
-The scale $s_P$ is the Gaussian-target optimum of Gelman, Roberts and Gilks (1996). Because $C_t$ depends on the past, the chain is not Markov; it remains ergodic when the adaptation diminishes (Haario, Saksman and Tamminen 2001). In DRAM, $C_t$ is the first-stage covariance and the second stage uses $\gamma C_t$. Each iteration thus draws $y_1=\phi+L_tz_1$, accepts with $\alpha_1$; if rejected, draws $y_2=\phi+\sqrt\gamma L_tz_2$ and accepts with $\alpha_2$; otherwise the state is repeated. The target must be evaluated exactly (deterministically), since $\alpha_2$ reuses the value at $y_1$.
+The scale $s_P$ may be replaced by any positive constant $s$; the default is the Gaussian-target optimum of Gelman, Roberts and Gilks (1996). Because $C_t$ depends on the past, the chain is not Markov; it remains ergodic when the adaptation diminishes (Haario, Saksman and Tamminen 2001). In DRAM, $C_t$ is the first-stage covariance and the second stage uses $\gamma C_t$. Each iteration thus draws $y_1=\phi+L_tz_1$, accepts with $\alpha_1$; if rejected, draws $y_2=\phi+\sqrt\gamma L_tz_2$ and accepts with $\alpha_2$; otherwise the state is repeated. The target must be evaluated exactly (deterministically), since $\alpha_2$ reuses the value at $y_1$.
 
 \section{Effective sample size}
 

@@ -1,6 +1,6 @@
 # Bayesian-Inference-for-Stochastic-Volatility-Models
 **Research goal:** Compare classical sampling (MCMC) and learned methods (optimal-transport flow matching) for Bayesian inference of Heston stochastic-volatility parameters from spot paths and option prices.
-**Current stage:** Branch `stage-1/one-asset-model`: the single-asset legacy pipeline is being rebuilt into per-component folders; `dataset/` is rebuilt, with ground-truth parameters, a linear debug problem and a visualiser notebook (latest commit "Add underlying visualiser notebook"); `studies/` now holds a reading list with the agreed observation, pricer and inference design; `mcmc/` now has a target-agnostic DRAM sampler with a known-answer run on the linear debug problem (no Heston target yet); `flow_matching/` is still a placeholder.
+**Current stage:** Branch `stage-1/one-asset-model`: the single-asset legacy pipeline is being rebuilt into per-component folders; `dataset/` is rebuilt, with ground-truth parameters, a linear debug problem and a visualiser notebook ; `studies/` holds a reading list with the agreed observation, pricer and inference design; `mcmc/` has a target-agnostic DRAM sampler with a known-answer run on the linear debug problem (latest commit "Add DRAM sampler core and config"; no Heston target yet); `flow_matching/` is still a placeholder.
 
 ## Repository guide
 

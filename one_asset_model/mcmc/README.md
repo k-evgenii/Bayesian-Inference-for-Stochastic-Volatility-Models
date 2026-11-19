@@ -17,11 +17,14 @@ Delayed Rejection Adaptive Metropolis (DRAM) sampler, written for any log poster
 ## Key functions and classes
 - `DRAMConfig` (`config.py`): all tuning constants; `scale_factor(P)` returns s_d.
 - `run_dram(cfg, log_post, phi_0, cov_0, rng) -> dict` (`dram.py`): `chain (n_steps, P)`, `log_post`, `stage` (0 stayed, 1 first-stage accept, 2 second-stage accept), `n_evals`, `final_cov`, `final_running_cov`. `phi_0` is not stored in the chain.
+- `initial_covariance(cfg, sigma) -> (P, P)`: C_0 = diag((init_scale * sigma)^2). `proposal_cholesky(...)`: Cholesky factor of the proposal covariance. `propose(phi, chol, rng) -> (P,)`: Gaussian random-walk step.
 - `log_alpha_first`, `log_alpha_second` (`dram.py`): the two acceptance probabilities, in log form.
 - `update_moments`: Welford recursion for the running mean and covariance (repeated states are counted).
 - `acceptance_rates(stage, n_burn)`, `effective_sample_size(x)` (batch means).
-- `linear_debug_log_posterior(cfg_sim, A, s_hat)` (`targets.py`): returns a callable `(P,) -> float`.
-- `run_linear_debug(cfg_sim, cfg_dram, corner, n_ref)` (`main.py`).
+- `log_prior_phi(cfg, phi) -> float` (`targets.py`): unnormalised truncated-Gaussian log prior, -inf outside the box.
+- `linear_debug_log_posterior(cfg_sim, A, s_hat)` (`targets.py`): `A (d, P)`, `s_hat (d,)`; returns a callable `(P,) -> float`.
+- `run_linear_debug(cfg_sim, cfg_dram, corner=0, n_ref=100_000) -> dict` (`main.py`): `run_dram` output plus `reference (n_ref, P)`, `phi_star (P,)`, `post_mean (P,)`, `post_cov (P, P)`, `phi_0 (P,)`, `config`.
+- `_streams(cfg)` (`main.py`): one seed -> independent chain and reference generators. `main() -> int`: smoke test, returns 0 if all checks pass.
 
 ## Constants and defaults
 All in `DRAMConfig`: `n_steps=20000`, `n_burn=5000`, `seed=0`, `init_scale=0.1` (initial proposal sd as a fraction of the prior sd), `adapt_start=500`, `cov_scale=None` (meaning s_d = 2.4^2 / P), `epsilon=1e-6`, `dr_shrink=0.2` (gamma), `use_dr=True`, `use_adapt=True`. `use_dr=False` gives adaptive Metropolis; both flags off give plain random-walk Metropolis.
@@ -33,12 +36,15 @@ All in `DRAMConfig`: `n_steps=20000`, `n_burn=5000`, `seed=0`, `init_scale=0.1` 
 - **Adaptation counts repeated states**, so the running covariance equals `np.cov` of the whole history (checked in the smoke test).
 - **Fixed rng order per iteration** (z1, u1, then z2, u2 only if needed): the stream does not depend on the acceptance outcome of the first stage.
 - **`log_post` must be deterministic.** A noisy estimate (particle filter) would break the delayed-rejection ratio, which reuses the stored value at y1; revisit when the likelihood becomes stochastic.
+- **Separate rng streams** (`_streams`, `SeedSequence.spawn(2)`): the reference sample size cannot change the chain (checked in the smoke test).
 - **Start at the prior centre mu**, not at the truth, so the chain has to travel in the known-answer test.
 - **ESS by batch means** (Flegal, Haran & Jones 2008): simple, no extra dependency.
 
 ## How it fits
 - `targets.py` imports `phi_box`, `prior_moments` and `SimulationConfig` from `dataset/`; `main.py` also uses `dataset.main.generate_linear_debug` and `sample_reference_posterior`.
 - Nothing imports `mcmc/` yet. A Heston target and the particle filter (PMMH, the planned baseline) are future additions.
+- Not yet committed: `dram_linear_debug.ipynb` and the tests folder.
+- Other defaults in `main.py`: `corner=0`, `n_ref=100_000` reference samples; the smoke test uses `SimulationConfig(seed=42)`.
 - Tests: `../../tests/one_asset_model/mcmc/test_dram.py`.
 
 ## Usage
