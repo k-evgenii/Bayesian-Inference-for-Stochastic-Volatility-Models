@@ -18,8 +18,15 @@ __pycache__/
 *.out
 *.toc
 
+#Hooks folder
+hooks/
+
 # Local Claude agents and hooks
 .claude/
 
 # Per-folder notes.pdf are build products of notes.tex (docs/ keeps its own tracked PDF)
 **/notes.pdf
+
+
+#Studies folder
+studies/

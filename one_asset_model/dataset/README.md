@@ -126,7 +126,7 @@ Shapes: `n` = paths, `A` = assets (1), `P` = 5 parameters (`v_0, kappa, theta, x
 
 - Data flow: `config` → `prior.sample_parameters` → `simulation.simulate_paths`; `strike_grid` from the same config; `ground_truth` reuses `prior_moments`/`log_mask`; `linear_debug` reuses the prior and `ground_truth.corner_phi`. `main.generate` and `main.generate_linear_debug` assemble the outputs.
 - Uses: `numpy` only in the library; `main.main` imports `../legacy/data_generation_underlying.py` lazily for the equivalence check. The notebook also needs `pandas`, `scipy`, `matplotlib` and `IPython`.
-- Used by: the notebook `underlying_visualiser.ipynb` (imports `config`, `main`, `simulation`). Intended consumers of the library are option pricing, flow matching and MCMC (placeholder folders). No pytest suite exists for this folder; `main.py` is the check.
+- Used by: the notebook `underlying_visualiser.ipynb` (imports `config`, `main`, `simulation`); `../mcmc/` (`main.py` and `targets.py` import `config.SimulationConfig`, `linear_debug.phi_box` / `sample_reference_posterior`, `main.generate_linear_debug` and `prior.prior_moments`); `tests/one_asset_model/mcmc/test_dram.py` (imports `SimulationConfig`). Intended consumers of the Heston part are option pricing and flow matching (not rebuilt yet). No pytest suite exists for this folder; `main.py` is the check.
 - Only `n_assets = 1` is supported.
 
 ## Usage
