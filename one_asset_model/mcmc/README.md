@@ -43,7 +43,7 @@ All in `DRAMConfig`: `n_steps=20000`, `n_burn=5000`, `seed=0`, `init_scale=0.1` 
 ## How it fits
 - `targets.py` imports `phi_box`, `prior_moments` and `SimulationConfig` from `dataset/`; `main.py` also uses `dataset.main.generate_linear_debug` and `sample_reference_posterior`.
 - Nothing imports `mcmc/` yet. A Heston target and the particle filter (PMMH, the planned baseline) are future additions.
-- Not yet committed: `dram_linear_debug.ipynb` and the tests folder.
+- The notebook `dram_linear_debug.ipynb` is staged but not yet committed; the tests are committed.
 - Other defaults in `main.py`: `corner=0`, `n_ref=100_000` reference samples; the smoke test uses `SimulationConfig(seed=42)`.
 - Tests: `../../tests/one_asset_model/mcmc/test_dram.py`.
 

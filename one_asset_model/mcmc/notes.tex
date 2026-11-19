@@ -50,7 +50,7 @@ The factor $1-\alpha_1$ is the probability that the first try fails. With $S_2(\
   \frac{\N(y_1;y_2,C)}{\N(y_1;x,C)}
   =\exp\Bigl\{-\tfrac12\bigl[(y_1-y_2)^{\top}C^{-1}(y_1-y_2)-(y_1-x)^{\top}C^{-1}(y_1-x)\bigr]\Bigr\},
 \end{equation}
-since $y_1$ is at different distances from $y_2$ and from $x$. If $\alpha_1(y_2,y_1)=1$ the reversed path has probability zero and $\alpha_2=0$. The delayed-rejection chain is reversible with respect to $\pi$, and for a fixed $C$ it never has larger asymptotic variance than the chain without the second stage (Peskun ordering, Mira 2001).
+since $y_1$ is at different distances from $y_2$ and from $x$. If $\alpha_1(y_2,y_1)=1$ the reversed path has probability zero and $\alpha_2=0$; if $q(y_2)=0$ then $\alpha_2=0$. A first candidate outside the support has $\alpha_1(x,y_1)=0$ (and so $1-\alpha_1=1$), and a second stage is still attempted. The delayed-rejection chain is reversible with respect to $\pi$, and for a fixed $C$ it never has larger asymptotic variance than the chain without the second stage (Peskun ordering, Mira 2001).
 
 \section{Adaptive covariance}
 
