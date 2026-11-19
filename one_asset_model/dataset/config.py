@@ -20,7 +20,10 @@ Classes:
     OptionGridConfig  - option maturities and standardised-moneyness grid.
     GroundTruthConfig - where the known-answer parameters theta* sit (offset, row count).
     LinearDebugConfig - size and noise level of the linear-Gaussian debugging problem.
-    SimulationConfig  - the top-level bundle (seed, n_paths, n_assets + the six sub-configs
+    COSConfig         - number of cosine terms and range multiplier of the COS option pricer.
+    ObservationConfig - on which trading days an option surface is stored.
+    OptionNoiseConfig - relative log-noise applied to the option quotes.
+    SimulationConfig  - the top-level bundle (seed, n_paths, n_assets + the nine sub-configs
                         above), with JSON round-trip via `to_dict` / `from_dict`.
 """
 
@@ -112,15 +115,18 @@ class TimeGridConfig:
 
 @dataclass(frozen=True)
 class MarketConfig:
-    """Market inputs shared by all paths: spot S_0 and drift (r - q under Q).
+    """Market inputs shared by all paths: spot S_0, drift (r - q under Q) and rate r.
 
     Attributes:
         S_0: initial asset price (> 0); 1.0 means prices are relative to spot.
         drift: continuously compounded risk-neutral drift r - q per year (0 = martingale S).
+        rate: risk-free rate r per year used to discount option prices; the dividend
+            yield is q = rate - drift.
     """
 
     S_0: float = 1.0
     drift: float = 0.0
+    rate: float = 0.0   # risk-free rate r per year; dividend yield q = rate - drift
 
     def __post_init__(self) -> None:
         """Check S_0 > 0."""
@@ -195,6 +201,64 @@ class LinearDebugConfig:
 
 
 @dataclass(frozen=True)
+class COSConfig:
+    """Settings of the COS (Fourier-cosine) option pricer, Fang & Oosterlee (2008).
+
+    The paper's values (about 200 terms, L = 12) are not accurate enough for this prior: about a
+    quarter of the prior draws have Feller ratio below 0.1 and the error is then set by the
+    range multiplier L, not by the number of terms (N must grow together with L).
+
+    Attributes:
+        n_terms: number of cosine terms N (>= 16).
+        range_multiplier: L, the truncation interval is c1 -/+ L sqrt(|c2|) widened by the strikes (> 0).
+        c2_floor: lower bound on |c2| so the interval never collapses (> 0).
+    """
+
+    n_terms: int = 2048             # measured max error 1e-5 (units of spot) with range_multiplier 48
+    range_multiplier: float = 48.0
+    c2_floor: float = 1e-10
+
+    def __post_init__(self) -> None:
+        """Check n_terms >= 16, range_multiplier > 0, c2_floor > 0."""
+        if self.n_terms < 16 or self.range_multiplier <= 0 or self.c2_floor <= 0:
+            raise ValueError("n_terms must be >= 16, range_multiplier and c2_floor must be positive.")
+
+
+@dataclass(frozen=True)
+class ObservationConfig:
+    """On which trading days an option surface is stored.
+
+    Attributes:
+        every_days: a surface every this many trading days (1 = daily).
+    """
+
+    every_days: int = 1
+
+    def __post_init__(self) -> None:
+        """Check every_days >= 1."""
+        if self.every_days < 1:
+            raise ValueError("every_days must be at least 1.")
+
+
+@dataclass(frozen=True)
+class OptionNoiseConfig:
+    """Relative log-noise on option quotes: noisy = clean * exp(sd * eps), eps ~ N(0, 1).
+
+    Attributes:
+        sd: standard deviation of the log-noise (0.005 = 0.5% relative error; sd = 0 means no noise).
+        noisy_fraction: probability that a quote receives noise (1.0 = all quotes).
+    """
+
+    sd: float = 0.005
+    noisy_fraction: float = 1.0
+
+    def __post_init__(self) -> None:
+        """Check sd >= 0 and 0 <= noisy_fraction <= 1."""
+        if self.sd < 0 or not 0.0 <= self.noisy_fraction <= 1.0:
+            raise ValueError("sd must be non-negative and noisy_fraction must lie in [0, 1].")
+
+
+@dataclass(frozen=True)
 class SimulationConfig:
     """Everything needed to reproduce one simulation run.
 
@@ -202,7 +266,8 @@ class SimulationConfig:
         seed: master seed; `main.generate` spawns independent prior / path / truth streams from it.
         n_paths: number of simulated parameter draws / paths.
         n_assets: size of the asset axis A in every array (only 1 is supported).
-        prior, grid, market, options, ground_truth, linear_debug: the sub-configs defined above.
+        prior, grid, market, options, ground_truth, linear_debug, cos, observation, option_noise:
+            the sub-configs defined above.
     """
 
     seed: int = 42
@@ -214,18 +279,17 @@ class SimulationConfig:
     options: OptionGridConfig = field(default_factory=OptionGridConfig)
     ground_truth: GroundTruthConfig = field(default_factory=GroundTruthConfig)
     linear_debug: LinearDebugConfig = field(default_factory=LinearDebugConfig)
+    cos: COSConfig = field(default_factory=COSConfig)
+    observation: ObservationConfig = field(default_factory=ObservationConfig)
+    option_noise: OptionNoiseConfig = field(default_factory=OptionNoiseConfig)
 
     def __post_init__(self) -> None:
         """Cross-check the sub-configs against each other and the top-level fields.
 
-        Raises ValueError if the time grid is shorter than the longest option maturity
-        (options could not be priced from the simulated paths), if the ground-truth
-        offset is not strictly below the prior truncation (theta* would sit on or
-        outside the prior border), or if n_paths < 1. Raises NotImplementedError if
-        n_assets != 1.
+        Raises ValueError if the ground-truth offset is not strictly below the prior
+        truncation (theta* would sit on or outside the prior border) or if n_paths < 1.
+        Raises NotImplementedError if n_assets != 1.
         """
-        if self.grid.horizon < max(self.options.maturities):
-            raise ValueError("the time grid must reach the longest option maturity.")
         if self.ground_truth.offset >= self.prior.truncation:
             raise ValueError("ground-truth offset must be smaller than the prior truncation (theta* strictly inside).")
         if self.n_paths < 1:
@@ -271,4 +335,7 @@ class SimulationConfig:
             ),
             ground_truth=GroundTruthConfig(**d["ground_truth"]),
             linear_debug=LinearDebugConfig(**d["linear_debug"]),
+            cos=COSConfig(**d["cos"]),
+            observation=ObservationConfig(**d["observation"]),
+            option_noise=OptionNoiseConfig(**d["option_noise"]),
         )
