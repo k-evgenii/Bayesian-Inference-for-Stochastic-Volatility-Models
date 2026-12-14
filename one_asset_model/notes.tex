@@ -37,14 +37,19 @@ The inference target is the posterior $p(v_0,\kappa,\theta,\xi,\rho \mid \text{o
       \item optimal-transport conditional flow matching for the posterior, with the algorithm in
             \texttt{otfm\_core.py} and training and calibration diagnostics in \texttt{otfm\_train.py}.
     \end{enumerate}
-  \item[\texttt{dataset/}, \texttt{flow\_matching/}, \texttt{mcmc/}, \texttt{studies/}]
-    According to their \texttt{README.md} files, each is a placeholder ``filled as we rebuild from \texttt{../legacy/}''.
+  \item[\texttt{dataset/}]
+    The rebuilt data generation. The stage-1 version (parameter prior, Euler simulation, strike grid, ground-truth corners,
+    linear debugging problem and the COS option layer) is kept in \texttt{dataset/dataset\_v0/}, which \texttt{mcmc/} still imports;
+    its maths is in \texttt{dataset/dataset\_v0/notes.tex}. The v2 rebuild in \texttt{dataset/} itself is deliberately simple:
+    phase~A is a linear-Gaussian debugging dataset with an exact Gaussian posterior, and a Heston path dataset follows in phase~B.
+  \item[\texttt{flow\_matching/}, \texttt{mcmc/}, \texttt{studies/}]
+    According to their \texttt{README.md} files, \texttt{flow\_matching/} is a placeholder ``filled as we rebuild from \texttt{../legacy/}'',
+    \texttt{mcmc/} holds a DRAM sampler and \texttt{studies/} a reading list.
     No \texttt{notes.tex} of their own was read here.
-    % TODO: check: dataset/config.py exists in the dataset folder; it is outside the scope of this note.
     The intended split, as far as the legacy code comments indicate, is: \texttt{dataset} for the
     simulated data, \texttt{flow\_matching} for the learned posterior, and \texttt{mcmc} for a
     likelihood-based baseline (the legacy file \texttt{otfm\_core.py} states that the Gaussian log-likelihood from
-    the supervisor's notes ``is what the MCMC baseline will use''). The role of \texttt{studies} is not stated.
+    the supervisor's notes ``is what the MCMC baseline will use'').
 \end{description}
 
 The legacy parts are tied together as follows: the dataset simulates $(S_t,v_t)$ under the risk-neutral measure,

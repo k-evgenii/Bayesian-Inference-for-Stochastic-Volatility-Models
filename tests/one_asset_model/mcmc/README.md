@@ -41,7 +41,7 @@ Helper: `_log_alpha1(lp_x, lp_y) -> float`, first-stage log acceptance for a sym
 - The second-stage ratio is tested against a brute-force formula that assumes no proposal cancellations.
 
 ## How it fits
-- Imports `DRAMConfig` (`mcmc/config.py`), `run_dram`, `log_alpha_second`, `update_moments`, `initial_covariance`, `effective_sample_size` (`mcmc/dram.py`), `run_linear_debug` (`mcmc/main.py`) and `SimulationConfig` (`dataset/config.py`).
+- Imports `DRAMConfig` (`mcmc/config.py`), `run_dram`, `log_alpha_second`, `update_moments`, `initial_covariance`, `effective_sample_size` (`mcmc/dram.py`), `run_linear_debug` (`mcmc/main.py`) and `SimulationConfig` (`dataset/dataset_v0/config.py`).
 - Nothing imports from here.
 
 ## Usage

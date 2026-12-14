@@ -6,7 +6,7 @@
 
 | Entry | Description |
 |---|---|
-| `one_asset_model/` | Tests for the `one_asset_model` package: the option layer of `dataset/`, the `legacy/` code and the rebuilt `mcmc/` sampler. |
+| `one_asset_model/` | Tests for the `one_asset_model` package: the v2 linear-Gaussian dataset (`dataset/`, `test_linear_gaussian.py`), the stage-1 option layer (`dataset_v0/`), the `legacy/` code and the rebuilt `mcmc/` sampler. |
 
 ## Key functions and classes
 None at this level (no test modules here); see the child folders.
@@ -31,4 +31,4 @@ uv run pytest
 ```
 
 ## Maths
-No `notes.tex` at this level; see `one_asset_model/dataset/notes.tex`, `one_asset_model/legacy/notes.tex` and `one_asset_model/mcmc/notes.tex`. The option-test maths is in `one_asset_model/dataset/notes.tex` and in `tests/one_asset_model/dataset/notes.tex`.
+No `notes.tex` at this level; see `one_asset_model/dataset/notes.tex`, `one_asset_model/dataset/dataset_v0/notes.tex`, `one_asset_model/legacy/notes.tex` and `one_asset_model/mcmc/notes.tex`. The option-test maths is in `one_asset_model/dataset/dataset_v0/notes.tex` and in `tests/one_asset_model/dataset_v0/notes.tex`.

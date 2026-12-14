@@ -45,7 +45,7 @@ Delayed Rejection Adaptive Metropolis (DRAM) sampler, written for any log poster
 Other defaults: `run_linear_debug(corner=0, n_ref=100_000)`; the smoke test uses `SimulationConfig(seed=42)`, `DRAMConfig(seed=0)`; the notebook uses `N_CORNERS=32`, `N_REF=20_000` and 90% central intervals (5% and 95% quantiles).
 
 ## Design decisions
-- **Plain functions plus one frozen config** (user decision), same style as `dataset/`. "Algorithm separate from application" is the module split `dram.py` / `targets.py` / `main.py`.
+- **Plain functions plus one frozen config** (user decision), same style as `dataset/dataset_v0/`. "Algorithm separate from application" is the module split `dram.py` / `targets.py` / `main.py`.
 - **Second stage is centred at the current state** with covariance gamma * C_t (Haario et al. 2006), not at the rejected candidate. Its proposal densities then cancel in the acceptance ratio; the first-stage densities do not (see `notes.tex`).
 - **Follows Haario et al. 2006 and Tierney & Mira 1999, not the general ratio printed in Wang et al. 2020**: that paper prints the Metropolis-Hastings proposal ratio inverted and writes "rejection ratio xi_2" where 1 - xi_2 is meant. The dense-formula unit test guards the orientation.
 - **Adaptation counts repeated states**, so the running covariance equals `np.cov` of the whole history (checked in the smoke test).
@@ -58,14 +58,14 @@ Other defaults: `run_linear_debug(corner=0, n_ref=100_000)`; the smoke test uses
 - **DRAM's MAP estimate is the highest-log-posterior state of the post-burn chain**; the exact MAP maximises the Gaussian on the prior box (L-BFGS-B).
 
 ## How it fits
-- `targets.py` imports `phi_box`, `prior_moments` and `SimulationConfig` from `dataset/`; `main.py` also uses `dataset.main.generate_linear_debug` and `sample_reference_posterior`.
+- `targets.py` imports `phi_box`, `prior_moments` and `SimulationConfig` from `dataset/dataset_v0/`; `main.py` also uses `dataset.dataset_v0.main.generate_linear_debug` and `sample_reference_posterior`.
 - No other package module imports `mcmc/` yet; only the notebook and the tests do. A Heston target and the particle filter (PMMH, the planned baseline) are future additions.
 - The notebook `dram_linear_debug.ipynb` imports `run_linear_debug`, `DRAMConfig`, `SimulationConfig` and `phi_box`; it is the lean inference report (committed).
 - Tests: `../../tests/one_asset_model/mcmc/test_dram.py`.
 
 ## Usage
 ```python
-from one_asset_model.dataset.config import SimulationConfig
+from one_asset_model.dataset.dataset_v0.config import SimulationConfig
 from one_asset_model.mcmc.config import DRAMConfig
 from one_asset_model.mcmc.main import run_linear_debug
 

@@ -1,0 +1,74 @@
+\documentclass[11pt]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage[hidelinks]{hyperref}
+
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\N}{\mathcal{N}}
+
+\begin{document}
+
+\title{The Linear-Gaussian Debugging Dataset}
+\date{}
+\maketitle
+
+\section{Parameters and prior}
+
+The Heston parameters are $\theta=(v_0,\kappa,\vartheta,\xi,\rho)\in\R^5$. The $\varphi$ map is the logarithm on the first four and the identity on $\rho$:
+\begin{equation}
+  \varphi_j=\log\theta_j\ (j=1,\dots,4),\qquad \varphi_5=\rho.
+\end{equation}
+A physical box $[\ell_j,u_j]$ for every parameter becomes a box $[a_j,b_j]$ in $\varphi$-space (the logarithm is monotone). Its centre and half-width are
+\begin{equation}
+  \mu_{0,j}=\frac{a_j+b_j}{2},\qquad s_j=\frac{b_j-a_j}{2}.
+\end{equation}
+The prior is the Gaussian centred on the box, $\varphi\sim\N(\mu_0,\Sigma_0)$ with $\Sigma_0=\operatorname{diag}(s_1^2,\dots,s_5^2)$. It is \emph{not} truncated to the box, which keeps the posterior below exactly Gaussian.
+
+\section{Corners and the true parameter}
+
+For a sign vector $\sigma\in\{-1,+1\}^5$ the corner is
+\begin{equation}
+  \varphi^{\sigma}=\mu_0+0.75\,\sigma\odot s,
+\end{equation}
+that is, 75\% of the way from the centre to the box border in every coordinate. There are $2^5=32$ corners; corner $k$ is the $k$-th sign pattern in lexicographic order with $-1<+1$ (the last coordinate flips fastest). The true parameter is $x^\dagger=\varphi^{\sigma}$ for corner $k=14$, i.e.\ $\sigma=(-,+,+,+,-)$. It is fixed once and for all.
+
+\section{Observation model}
+
+Let $A\in\R^{m\times5}$ have independent $\N(0,1/5)$ entries (drawn once, $m=20$). The $k$-th observation is
+\begin{equation}
+  y^{(k)}=A x^\dagger+\eta^{(k)},\qquad \eta^{(k)}\sim\N(0,\sigma_n^2 I_m),\quad k=1,\dots,N,
+\end{equation}
+with independent noise and $\sigma_n=0.1$. Given $x\in\R^5$ the observations are i.i.d.\ $\N(Ax,\sigma_n^2I_m)$.
+
+\section{Exact posterior}
+
+With the prior $x\sim\N(\mu_0,\Sigma_0)$ the posterior is Gaussian, $x\mid y^{(1:N)}\sim\N(\mu_N,\Sigma_N)$, in precision form
+\begin{align}
+  \Sigma_N^{-1}&=\Sigma_0^{-1}+\frac{N}{\sigma_n^2}A^\top A,\\
+  \mu_N&=\Sigma_N\Bigl(\Sigma_0^{-1}\mu_0+\frac{1}{\sigma_n^2}A^\top\sum_{k=1}^N y^{(k)}\Bigr)
+        =\Sigma_N\Bigl(\Sigma_0^{-1}\mu_0+\frac{N}{\sigma_n^2}A^\top\bar y_N\Bigr),
+\end{align}
+where $\bar y_N=\frac1N\sum_{k=1}^N y^{(k)}$. For $N=0$ this is the prior.
+
+\section{The sample mean is sufficient}
+
+Up to terms free of $x$,
+\begin{equation}
+  \sum_{k=1}^N\|y^{(k)}-Ax\|^2=N\|\bar y_N-Ax\|^2+\sum_{k=1}^N\|y^{(k)}-\bar y_N\|^2,
+\end{equation}
+so the likelihood depends on the data only through $\bar y_N$, and $\bar y_N\mid x\sim\N(Ax,\tfrac{\sigma_n^2}{N}I_m)$. Hence $N$ realisations carry the same information as \emph{one} observation of $Ax$ with noise variance $\sigma_n^2/N$: the posterior above is the posterior for a single observation $\bar y_N$ with noise level $\sigma_n^2/N$.
+
+\section{Rate in the number of observations}
+
+If $A$ has full column rank, $A^\top A$ is invertible and
+\begin{equation}
+  N\,\Sigma_N=\Bigl(\tfrac1N\Sigma_0^{-1}+\tfrac1{\sigma_n^2}A^\top A\Bigr)^{-1}\longrightarrow\sigma_n^2(A^\top A)^{-1}\quad(N\to\infty),
+\end{equation}
+that is, $\Sigma_N\approx\frac{\sigma_n^2}{N}(A^\top A)^{-1}$ once $N A^\top A/\sigma_n^2$ dominates $\Sigma_0^{-1}$. The posterior standard deviations shrink like $N^{-1/2}$, and $\mu_N\to x^\dagger$ because $\bar y_N\to Ax^\dagger$ almost surely and $A$ is injective.
+
+\section{Why the nested sizes are comparable}
+
+All sizes $N\in\{5000,10000,20000,30000,40000\}$ share $A$, $x^\dagger$, the prior and the noise level, and each dataset is the first $N$ rows of one run of $40000$ draws, so $\mathcal D_{5000}\subset\mathcal D_{10000}\subset\cdots\subset\mathcal D_{40000}$. Differences between two sizes are therefore caused by $N$ alone, not by a different random draw of $A$, $x^\dagger$ or of the first rows. In particular $\mu_N$ and $\Sigma_N$ change smoothly along the chain of datasets, and the exact posterior of each size is the benchmark for MCMC or flow matching on that size.
+
+\end{document}

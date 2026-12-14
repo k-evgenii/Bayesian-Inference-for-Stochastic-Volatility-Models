@@ -45,8 +45,8 @@ Suggested order: B3 → A1 (§1–2) → B4 → C6 → A2 → C7 → D8 → D9 �
 
 ## How it fits
 - Reference material only: nothing imports from here.
-- It motivates the rebuild of `../mcmc/` (D, F; `dram.py` implements entry 15), `../flow_matching/` (E) and the option part of `../dataset/` (B, C).
-- `A2` is the source of the full-truncation scheme that `../dataset/simulation.py` implements as `full_truncation_step`.
+- It motivates the rebuild of `../mcmc/` (D, F; `dram.py` implements entry 15), `../flow_matching/` (E) and the option part of `../dataset/dataset_v0/` (B, C).
+- `A2` is the source of the full-truncation scheme that `../dataset/dataset_v0/simulation.py` implements as `full_truncation_step`.
 
 ## Usage
 Read `reading_list.md` in order. Add new references there, keeping the A–E sections.

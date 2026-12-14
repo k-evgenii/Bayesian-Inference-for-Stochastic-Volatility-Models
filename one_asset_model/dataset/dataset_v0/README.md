@@ -1,4 +1,6 @@
-# one_asset_model/dataset
+# one_asset_model/dataset/dataset_v0
+
+> Stage-1 dataset code, kept for reference and for `mcmc/`. Moved here from `one_asset_model/dataset/` on branch `one-asset-model-v2`; the v2 rebuild lives in the parent folder.
 
 Synthetic single-asset Heston data: draws parameters from a prior, simulates `(S_t, v_t)` paths, builds the option strike grid, prices daily option surfaces exactly (COS method, NumPy or CuPy), adds relative noise under a boolean mask, and provides the known-answer test sets (32 ground-truth corners and a linear-Gaussian debugging problem). The path part is the rebuild of `legacy/data_generation_underlying.py`; the option layer is new (no legacy source).
 
@@ -198,7 +200,7 @@ Shapes: `n` = paths, `A` = assets (1), `P` = 5 parameters (`v_0, kappa, theta, x
 
 ```
 uv run python -m one_asset_model.dataset.dataset_v0.main    # smoke test, exits 0 if all checks pass
-uv run pytest tests/one_asset_model/dataset -q   # option-layer unit tests
+uv run pytest tests/one_asset_model/dataset_v0 -q   # option-layer unit tests
 uv run python -m one_asset_model.dataset.dataset_v0.build_options --n-paths 10000 --out data/options --backend cupy
 ```
 `build_options` writes into `--out`:

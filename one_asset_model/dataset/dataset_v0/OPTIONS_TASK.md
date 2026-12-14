@@ -1,3 +1,5 @@
+> Historical task file (stage 1); paths refer to the pre-move layout where noted.
+
 # Task file: option-price dataset from the COS method (exact quotes, noise mask, notebook)
 
 > After approval, Step 0 copies this file verbatim to `one_asset_model/dataset/dataset_v0/OPTIONS_TASK.md`.
@@ -291,7 +293,7 @@ of 0 and standard deviation within 1% of `sd`.
 7. `test_surface_sanity`: quotes finite, within bounds, calls non-increasing in strike, puts non-decreasing in strike.
 8. `test_noise` (Step 7 checks) and `test_noise_chunk_independent` (noise built in chunks of 2 and of 5 paths is identical).
 9. `test_cupy_matches_numpy`: `pytest.importorskip("cupy")`; Step 6 check.
-Check: `uv run pytest tests/one_asset_model/dataset -q` all green, runtime under 2 minutes.
+Check: `uv run pytest tests/one_asset_model/dataset_v0 -q` all green, runtime under 2 minutes.
 
 ### Step 10. Timing table and production run
 1. Time `price_surfaces` on 20 paths: backends NumPy and CuPy, `every_days` 1 and 5, default `N, L`. Print a table of
@@ -334,7 +336,7 @@ commit message as a `git commit -F - <<'EOF'` heredoc. The user commits.
 - float32 storage to halve the 4 GB on disk.
 
 ## Verification (end to end)
-1. `uv run pytest tests/one_asset_model/dataset -q` green.
+1. `uv run pytest tests/one_asset_model/dataset_v0 -q` green.
 2. `uv run python -m one_asset_model.dataset.dataset_v0.main` prints only `[PASS]` (26 checks).
 3. The notebook executes top to bottom.
 4. `data/options/` holds `quotes_clean.npy`, `quotes.npy`, `noise_mask.npy` of shape `(10000, 1, 567, 6, 7)` plus the
