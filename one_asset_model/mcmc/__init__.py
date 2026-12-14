@@ -1,1 +1,1 @@
-"""MCMC v2 (rebuild in progress). The stage-1 sampler code lives in the mcmc_v0 subpackage."""
+"""MCMC v2: AM, DR and DRAM on the linear-Gaussian dataset (loss.py, samplers.py, run.py, coverage.py). Stage-1 code: mcmc_v0."""
