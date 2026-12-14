@@ -39,12 +39,12 @@ The inference target is the posterior $p(v_0,\kappa,\theta,\xi,\rho \mid \text{o
     \end{enumerate}
   \item[\texttt{dataset/}]
     The rebuilt data generation. The stage-1 version (parameter prior, Euler simulation, strike grid, ground-truth corners,
-    linear debugging problem and the COS option layer) is kept in \texttt{dataset/dataset\_v0/}, which \texttt{mcmc/} still imports;
+    linear debugging problem and the COS option layer) is kept in \texttt{dataset/dataset\_v0/}, which \texttt{mcmc/mcmc\_v0/} still imports;
     its maths is in \texttt{dataset/dataset\_v0/notes.tex}. The v2 rebuild in \texttt{dataset/} itself is deliberately simple:
     phase~A is a linear-Gaussian debugging dataset with an exact Gaussian posterior, and a Heston path dataset follows in phase~B.
   \item[\texttt{flow\_matching/}, \texttt{mcmc/}, \texttt{studies/}]
     According to their \texttt{README.md} files, \texttt{flow\_matching/} is a placeholder ``filled as we rebuild from \texttt{../legacy/}'',
-    \texttt{mcmc/} holds a DRAM sampler and \texttt{studies/} a reading list.
+    \texttt{mcmc/} holds the AM, DR and DRAM samplers (with the stage-1 DRAM in \texttt{mcmc/mcmc\_v0/}) and \texttt{studies/} a reading list.
     No \texttt{notes.tex} of their own was read here.
     The intended split, as far as the legacy code comments indicate, is: \texttt{dataset} for the
     simulated data, \texttt{flow\_matching} for the learned posterior, and \texttt{mcmc} for a

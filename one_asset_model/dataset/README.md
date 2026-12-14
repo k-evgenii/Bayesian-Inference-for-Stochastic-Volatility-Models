@@ -2,7 +2,7 @@
 
 The v2 dataset, deliberately simple. Phase A is a linear-Gaussian debugging dataset: one fixed true parameter `x_true` (a corner of the Heston prior box, in φ-space) is observed N times through a fixed random matrix, `y = A x_true + noise`. The posterior is Gaussian and known exactly, so MCMC and flow matching can be checked against it. The sizes N = 5000, 10000, 20000, 30000 and 40000 are nested (each is the first rows of the next), so dataset size is a clean comparison axis.
 
-Phase B (a Heston path dataset with a "hard" observation, the spot path S only, and an "easy" one, S together with the variance v) comes next. The stage-1 code is kept in [`dataset_v0/`](dataset_v0/README.md) for reference and because `mcmc/` imports it.
+Phase B (a Heston path dataset with a "hard" observation, the spot path S only, and an "easy" one, S together with the variance v) comes next. The stage-1 code is kept in [`dataset_v0/`](dataset_v0/README.md) for reference and because `mcmc/mcmc_v0/` imports it.
 
 ## Contents
 
@@ -14,7 +14,7 @@ Phase B (a Heston path dataset with a "hard" observation, the spot path S only, 
 | `storage.py` | Folder save and load: `save_folder`, `load_folder`. |
 | `linear_gaussian.py` | `LinearGaussianConfig`, the maths (`gaussian_prior`, `draw_design_matrix`, `draw_observations`, `gaussian_posterior`) and the wrapper `LinearGaussianDataset` (`generate`, `subset`, `posterior`, `summary`, `save`, `load`). |
 | `build.py` | Command line: `build_linear`, `main`. Writes the data only. |
-| `explore_linear_gaussian.ipynb` | Loads the five folders; overview table, validity checks, comparison across N. Its last cell saves the PDF below. |
+| `explore_linear_gaussian.ipynb` | Loads the five folders; overview table, validity checks, comparison across N. Its last cell saves the PDF below. It has a "2b. What the rows look like" cell: a few rows from each size, plotted against the noise-free signal A x†. |
 | `reports/linear_gaussian_overview.pdf` | Six pages (one per size, plus a comparison page), written by the notebook. |
 | `notes.tex` | Maths note for this folder. Compile it locally to `notes.pdf`, a git-ignored build product. |
 | `dataset_v0/` | Stage-1 dataset code (see its README). |
@@ -66,7 +66,7 @@ ds = LinearGaussianDataset.load("data/linear_gaussian/n_05000")  # everything; p
 ## How it fits
 - `prior.py` agrees numerically with `dataset_v0.prior.prior_moments` and `dataset_v0.ground_truth.corner_parameters` (tested).
 - Tests: `../../tests/one_asset_model/dataset/` (v2) and `../../tests/one_asset_model/dataset_v0/` (stage 1).
-- Nothing imports the v2 package yet. The planned consumers are the MCMC and flow-matching comparisons across N.
+- `mcmc/loss.py` imports `LinearGaussianDataset`, and `mcmc/run.py` uses `save_folder`. The flow-matching comparison across N is the other planned consumer.
 
 ## Usage
 ```

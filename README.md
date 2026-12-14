@@ -1,6 +1,6 @@
 # Bayesian-Inference-for-Stochastic-Volatility-Models
 **Research goal:** Compare classical sampling (MCMC) and learned methods (optimal-transport flow matching) for Bayesian inference of Heston stochastic-volatility parameters from spot paths and option prices.
-**Current stage:** Branch `one-asset-model-v2`: the single-asset legacy pipeline is being rebuilt into per-component folders. The stage-1 dataset (config, prior, Euler simulation, strike grid, ground truth, linear debug problem, option layer with COS pricer on NumPy and CuPy, daily surfaces, masked relative noise, disk builder, two visualiser notebooks) now lives in `one_asset_model/dataset/dataset_v0/`, kept for reference and for `mcmc/`. `dataset/` itself is being rebuilt as a deliberately simple v2 dataset; phase A is a linear-Gaussian debugging set (one fixed true parameter, nested sizes N = 5000 to 40000, exact Gaussian posterior), and phase B (Heston paths with hard S-only and easy S+v observations) comes later. `studies/` holds a reading list with the agreed observation, pricer and inference design; `mcmc/` has a target-agnostic DRAM sampler with a known-answer run on the linear debug problem, unit tests and a slimmed inference-report notebook (no Heston target yet); `flow_matching/` is still a placeholder.
+**Current stage:** Branch `one-asset-model-v2`: the single-asset legacy pipeline is being rebuilt into per-component folders. The stage-1 dataset (config, prior, Euler simulation, strike grid, ground truth, linear debug problem, option layer with COS pricer on NumPy and CuPy, daily surfaces, masked relative noise, disk builder, two visualiser notebooks) now lives in `one_asset_model/dataset/dataset_v0/`, kept for reference and for `mcmc/mcmc_v0/`. `dataset/` itself is being rebuilt as a deliberately simple v2 dataset; phase A is a linear-Gaussian debugging set (one fixed true parameter, nested sizes N = 5000 to 40000, exact Gaussian posterior), and phase B (Heston paths with hard S-only and easy S+v observations) comes later. `studies/` holds a reading list with the agreed observation, pricer and inference design; `mcmc/` has been rebuilt: AM, DR and DRAM samplers on the v2 linear-Gaussian dataset, a loss script, a coverage experiment over repeated datasets, tests, and a notebook comparing them with the analytic posterior across iterations and dataset sizes (the stage-1 DRAM code is kept in `mcmc/mcmc_v0/`; no Heston loss yet); `flow_matching/` is still a placeholder.
 
 ## Repository guide
 
@@ -12,14 +12,16 @@
 │   │   └── dataset_v0/      # stage-1 dataset: config, prior, Euler simulation, strike grid, ground truth, linear debug; option layer (Heston CF, COS pricer, surfaces, noise, builder); two visualiser notebooks
 │   ├── flow_matching/       # (placeholder) rebuilt flow-matching posterior
 │   ├── legacy/              # original pipeline: simulator, pricers, dataset, OTFM, notebook
-│   ├── mcmc/                # DRAM sampler, targets, linear-debug known-answer run, inference-report notebook
+│   ├── mcmc/                # AM, DR and DRAM samplers on the v2 linear-Gaussian dataset: loss, samplers, diagnostics, run, comparison notebook with PDF
+│   │   └── mcmc_v0/         # stage-1 DRAM sampler, targets, linear-debug run, report notebook
 │   └── studies/             # reading list (sections A–F) for the studies we reference (no code)
 ├── tests/
 │   └── one_asset_model/     # tests mirroring the package
 │       ├── dataset/         # pytest suite for the v2 linear-Gaussian dataset (test_linear_gaussian.py)
 │       ├── dataset_v0/      # pytest suite for the stage-1 option layer (test_options.py)
 │       ├── legacy/          # pytest suite for one_asset_model/legacy
-│       └── mcmc/            # pytest suite for the DRAM sampler (test_dram.py)
+│       ├── mcmc/            # pytest suite for the v2 loss and samplers (test_loss.py, test_samplers.py)
+│       └── mcmc_v0/         # pytest suite for the stage-1 DRAM sampler (test_dram.py)
 └── pyproject.toml           # dependencies and pytest config
 ```
 

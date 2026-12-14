@@ -27,7 +27,7 @@ Recorded in `reading_list.md` as "agreed design (to be implemented next)":
 - **Clean option price**: the Heston (1993) formula in the Albrecher et al. (2007) form, used for both the data and the MCMC likelihood, so both methods share one pricing function `g`. The Monte Carlo pricer is kept only as a validation check.
 - **MCMC baseline**: particle marginal Metropolis–Hastings, with a particle filter for the hidden `v_t`.
 - **OTFM**: flow matching conditioned on the data (likelihood-free).
-- **DRAM first**: the DRAM sampler (section F) is built first, on the linear debug problem; PMMH stays the planned baseline once a particle filter exists.
+- **DRAM first**: the AM, DR and DRAM samplers (section F) are built first, on the linear-Gaussian dataset; PMMH stays the planned baseline once a particle filter exists.
 - Entry 19 (Wang et al.) is application only; the list flags errors in its formulas, so take no formulas from it.
 
 ## Reading list at a glance
@@ -45,7 +45,7 @@ Suggested order: B3 → A1 (§1–2) → B4 → C6 → A2 → C7 → D8 → D9 �
 
 ## How it fits
 - Reference material only: nothing imports from here.
-- It motivates the rebuild of `../mcmc/` (D, F; `dram.py` implements entry 15), `../flow_matching/` (E) and the option part of `../dataset/dataset_v0/` (B, C).
+- It motivates the rebuild of `../mcmc/` (D, F; `mcmc/samplers.py` implements entries 15–18, and `mcmc/diagnostics.py` entry 20; the stage-1 `dram.py` is in `mcmc/mcmc_v0/`), `../flow_matching/` (E) and the option part of `../dataset/dataset_v0/` (B, C).
 - `A2` is the source of the full-truncation scheme that `../dataset/dataset_v0/simulation.py` implements as `full_truncation_step`.
 
 ## Usage

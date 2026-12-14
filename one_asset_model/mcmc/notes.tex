@@ -1,0 +1,182 @@
+\documentclass[11pt]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage[hidelinks]{hyperref}
+
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\N}{\mathcal{N}}
+
+\begin{document}
+
+\title{AM, DR and DRAM on the Linear-Gaussian Dataset}
+\date{}
+\maketitle
+
+\section{The inference problem}
+
+The data are those of the linear-Gaussian dataset. The prior is $x\sim\N(\mu_0,\Sigma_0)$ with $x\in\R^5$, and the $N$ observations are
+\begin{equation}
+  y^{(k)}=Ax+\eta^{(k)},\qquad \eta^{(k)}\sim\N(0,\sigma_n^2 I_m),\quad k=1,\dots,N,
+\end{equation}
+with $A\in\R^{m\times5}$ and $m=20$. By Bayes' theorem the posterior $\pi(x)=p(x\mid y^{(1:N)})$ satisfies $\pi(x)\propto\exp(-L(x))$, where the loss is the negative log-posterior up to a constant,
+\begin{equation}
+  L(x)=\underbrace{\frac{1}{2\sigma_n^2}\sum_{k=1}^N\|y^{(k)}-Ax\|^2}_{\text{misfit}}
+      +\underbrace{\tfrac12(x-\mu_0)^\top\Sigma_0^{-1}(x-\mu_0)}_{\text{prior penalty}}.
+\end{equation}
+A sampler only ever calls $L$, and only through differences $L(x)-L(y)$, so constants in $L$ do not matter.
+
+The misfit has a second form. With $\bar y_N=\frac1N\sum_k y^{(k)}$,
+\begin{equation}
+  \sum_{k=1}^N\|y^{(k)}-Ax\|^2=N\|\bar y_N-Ax\|^2+\sum_{k=1}^N\|y^{(k)}-\bar y_N\|^2 .
+\end{equation}
+The last term does not depend on $x$. Hence
+\begin{equation}
+  \underbrace{\frac{1}{2\sigma_n^2}\sum_{k=1}^N\|y^{(k)}-Ax\|^2}_{\text{all rows}}
+  =\underbrace{\frac{N}{2\sigma_n^2}\|\bar y_N-Ax\|^2}_{\text{sample mean}}+\text{const},
+\end{equation}
+the two forms of $L$ differ by a constant, give the same acceptance probabilities and so the same chain for the same seed. The sample-mean form costs one evaluation of $A x$ instead of $N$.
+
+\section{Start point and first proposal covariance}
+
+Every chain starts at the minimiser of the misfit. Setting the gradient of the sample-mean form to zero,
+\begin{equation}
+  -\frac{N}{\sigma_n^2}A^\top(\bar y_N-Ax)=0\quad\Longrightarrow\quad x_0=(A^\top A)^{-1}A^\top\bar y_N,
+\end{equation}
+the least-squares estimate. The Hessian of the misfit is $\frac{N}{\sigma_n^2}A^\top A$, and the first proposal covariance is its inverse,
+\begin{equation}
+  C_0=\frac{\sigma_n^2}{N}(A^\top A)^{-1}.
+\end{equation}
+The posterior precision is $\Sigma_N^{-1}=\Sigma_0^{-1}+\frac{N}{\sigma_n^2}A^\top A$, so $C_0\approx\Sigma_N$ once the data term dominates the prior.
+
+\section{The Metropolis acceptance}
+
+All three samplers use Gaussian random-walk proposals $y=x+\Lambda z$, $z\sim\N(0,I)$, where $\Lambda\Lambda^\top=C$ is the Cholesky factorisation. The proposal density $q(y\mid x)=\N(y;x,C)$ is symmetric, $q(y\mid x)=q(x\mid y)$, so the Metropolis acceptance probability is
+\begin{equation}
+  \alpha_1(x,y)=\min\Bigl\{1,\frac{\pi(y)}{\pi(x)}\Bigr\}=\min\bigl\{1,\exp\bigl(L(x)-L(y)\bigr)\bigr\}.
+\end{equation}
+Draw $u\sim U(0,1)$ and accept if $u<\alpha_1(x,y)$.
+
+\section{Adaptive Metropolis (AM)}
+
+Haario, Saksman and Tamminen~\cite{HST2001}. Settings: $x_0$, $C_0$, an initial period $t_0$, the scale $s_d=2.4^2/d$ with $d=5$ (Gelman, Roberts and Gilks~\cite{GRG1996}) and a small $\varepsilon>0$. For $t=1,2,\dots$ with current state $x_{t-1}$:
+\begin{enumerate}
+  \item \textbf{Covariance.}
+    \begin{equation}
+      C_t=\begin{cases}C_0,& t\le t_0,\\ s_d\operatorname{Cov}(x_0,\dots,x_{t-1})+s_d\,\varepsilon I_d,& t>t_0.\end{cases}
+    \end{equation}
+    $\operatorname{Cov}$ is the sample covariance of every state so far, repeated states included. The term $s_d\varepsilon I_d$ only keeps $C_t$ invertible.
+  \item \textbf{Propose} $y=x_{t-1}+\Lambda_t z$, $z\sim\N(0,I)$, $\Lambda_t\Lambda_t^\top=C_t$.
+  \item \textbf{Accept or stay.} $x_t=y$ if $u<\alpha_1(x_{t-1},y)$, otherwise $x_t=x_{t-1}$.
+  \item \textbf{Update the mean and covariance} of the history with $x_t$.
+\end{enumerate}
+The paper updates $\operatorname{Cov}$ with a recursion in the running mean $\bar x_t$,
+\begin{equation}
+  C_{t+1}=\frac{t-1}{t}C_t+\frac{s_d}{t}\Bigl(t\,\bar x_{t-1}\bar x_{t-1}^\top-(t+1)\,\bar x_t\bar x_t^\top+x_t x_t^\top+\varepsilon I_d\Bigr).
+\end{equation}
+The code computes the same $\operatorname{Cov}(x_0,\dots,x_t)$ with Welford's update,
+\begin{equation}
+  \bar x_t=\bar x_{t-1}+\frac{x_t-\bar x_{t-1}}{t+1},\qquad
+  S_t=\frac{(t-1)S_{t-1}+(x_t-\bar x_{t-1})(x_t-\bar x_t)^\top}{t},
+\end{equation}
+where $\bar x_t$ and $S_t$ are the mean and sample covariance of $x_0,\dots,x_t$. It avoids the subtraction of the large terms $t\,\bar x\bar x^\top$ and $(t+1)\bar x\bar x^\top$ in the paper's recursion.
+
+\section{Delayed rejection (DR)}
+
+Tierney and Mira~\cite{TM1999}, Mira~\cite{Mira2001}. The covariance $C=C_0$ is fixed. From $x$:
+\begin{enumerate}
+  \item \textbf{First try.} $y_1=x+\Lambda z_1$, accepted with probability $\alpha_1(x,y_1)$.
+  \item \textbf{Second try}, only if $y_1$ was rejected. A smaller step from the same $x$: $y_2=x+\Lambda z_2/s$, i.e.\ $y_2\sim\N(x,C/s^2)$ with $s=5$ (the default \texttt{drscale} of the \texttt{mcmcstat} code of Laine). It is accepted with probability
+    \begin{equation}
+      \alpha_2(x,y_1,y_2)=\min\Bigl\{1,\;
+      \frac{\pi(y_2)\,q_1(y_1\mid y_2)\,\bigl[1-\alpha_1(y_2,y_1)\bigr]}
+           {\pi(x)\,q_1(y_1\mid x)\,\bigl[1-\alpha_1(x,y_1)\bigr]}\Bigr\},
+    \end{equation}
+    with $q_1(y\mid a)=\N(y;a,C)$ the first-try density.
+  \item Otherwise the chain stays at $x$.
+\end{enumerate}
+
+\paragraph{Why this $\alpha_2$.}
+Take the path ``start at $x$, first try $y_1$ rejected, second try $y_2$ accepted''. Its probability density is
+\begin{equation}
+  \pi(x)\,q_1(y_1\mid x)\,[1-\alpha_1(x,y_1)]\,q_2(y_2\mid x)\,\alpha_2(x,y_1,y_2).
+\end{equation}
+The reversed path is ``start at $y_2$, first try $y_1$ rejected, second try $x$ accepted'', with density
+\begin{equation}
+  \pi(y_2)\,q_1(y_1\mid y_2)\,[1-\alpha_1(y_2,y_1)]\,q_2(x\mid y_2)\,\alpha_2(y_2,y_1,x).
+\end{equation}
+Reversibility requires the two densities to be equal. The choice of $\alpha_2$ above does this: if the ratio in the $\min$ is below $1$ for the forward path, its inverse is above $1$ for the reverse path, so one of the two $\alpha_2$ equals $1$ and the other equals the ratio, which gives equality. Reversibility keeps $\pi$ stationary.
+
+\paragraph{The second-try densities cancel.}
+$q_2(y_2\mid x)=\N(y_2;x,C/s^2)=\N(x;y_2,C/s^2)=q_2(x\mid y_2)$, because the Gaussian density depends only on $\|y_2-x\|$ in the metric $C^{-1}$. They drop out of the ratio. The first-try ratio is
+\begin{equation}
+  \frac{q_1(y_1\mid y_2)}{q_1(y_1\mid x)}=\exp\Bigl(-\tfrac12\bigl[(y_1-y_2)^\top C^{-1}(y_1-y_2)-(y_1-x)^\top C^{-1}(y_1-x)\bigr]\Bigr),
+\end{equation}
+and $\pi(y_2)/\pi(x)=\exp(L(x)-L(y_2))$. If $\alpha_1(y_2,y_1)=1$ the reversed path cannot happen and $\alpha_2=0$. The denominator factor $1-\alpha_1(x,y_1)$ is positive because $y_1$ was rejected.
+
+\section{DRAM}
+
+Haario, Laine, Mira and Saksman~\cite{HLMS2006}: DR's two tries with AM's covariance. At step $t$ take $C_t$ from AM step~1. The first try uses $C_t$, the second try uses $C_t/s^2$, and $\alpha_2$ is the one above with $C=C_t$. After the step, update the mean and covariance with $x_t$ (AM step~4).
+
+\section{Diagnostics}
+
+\paragraph{Burn-in.} Discard the first half of the chain, as in the warm-up convention of Gelman et al.~\cite{BDA3}.
+
+\paragraph{Batch means.} Let $x_1,\dots,x_n$ be the retained values of one coordinate. Use $b=\lfloor\sqrt n\rfloor$ batches of length $m=\lfloor n/b\rfloor$, with batch means $\bar x^{(1)},\dots,\bar x^{(b)}$ (Flegal, Haran and Jones~\cite{FHJ2008}). The variance of the sample mean per observation is estimated by
+\begin{equation}
+  \hat\sigma^2_{\mathrm{BM}}=m\,\widehat{\operatorname{Var}}\bigl(\bar x^{(1)},\dots,\bar x^{(b)}\bigr),
+\end{equation}
+and with $\hat\lambda^2$ the sample variance of $x_1,\dots,x_n$,
+\begin{equation}
+  \mathrm{ESS}=\frac{n\,\hat\lambda^2}{\hat\sigma^2_{\mathrm{BM}}},\qquad
+  \mathrm{MCSE}=\frac{\hat\lambda}{\sqrt{\mathrm{ESS}}}=\frac{\hat\sigma_{\mathrm{BM}}}{\sqrt n}.
+\end{equation}
+For independent draws $\hat\sigma^2_{\mathrm{BM}}\approx\hat\lambda^2$ and $\mathrm{ESS}\approx n$.
+
+\section{Coverage over repeated data}
+
+\paragraph{The replicate.} The experiment is repeated $R$ times with the same $A$, $x_{\mathrm{true}}$, prior and $\sigma_n$, and new noise. Replicate $r=1,\dots,R$ has the rows
+\begin{equation}
+  y_r^{(k)}=Ax_{\mathrm{true}}+\eta_r^{(k)},\qquad \eta_r^{(k)}\sim\N(0,\sigma_n^2 I_m),\quad k=1,\dots,40000,
+\end{equation}
+drawn with seed $1000+r$. The dataset of size $N$ uses the first $N$ of these rows, as in the nested datasets. The chains of replicate $r$ are seeded $r$. On every replicate and every size, AM, DR and DRAM are run and the first half of each chain is discarded.
+
+\paragraph{Intervals.} For a level $q$ and parameter $j$, the central interval of the post-burn-in samples is
+\begin{equation}
+  \bigl[\,Q_j\bigl(\tfrac{1-q}{2}\bigr),\;Q_j\bigl(\tfrac{1+q}{2}\bigr)\bigr],
+\end{equation}
+with $Q_j$ the sample quantile of coordinate $j$. The analytic reference on the same replicate is
+\begin{equation}
+  \mu_{N,r,j}\mp z_q\,\mathrm{sd}_j,\qquad z_q=\Phi^{-1}\bigl(\tfrac{1+q}{2}\bigr),\quad \mathrm{sd}_j=\sqrt{(\Sigma_N)_{jj}},
+\end{equation}
+where $\Sigma_N=\bigl(\Sigma_0^{-1}+\frac{N}{\sigma_n^2}A^\top A\bigr)^{-1}$ does not depend on the data, so $\mathrm{sd}_j$ is the same on every replicate. The hit indicator and the coverage are
+\begin{equation}
+  \mathrm{hit}_{r,j}(q)=\mathbf 1\{\mathrm{lower}_{r,j}\le x_{\mathrm{true},j}\le\mathrm{upper}_{r,j}\},\qquad
+  \mathrm{coverage}(q,j)=\frac1R\sum_{r=1}^R\mathrm{hit}_{r,j}(q).
+\end{equation}
+The end points count as inside. With independent replicates the observed coverage is $\mathrm{Binomial}(R,p)/R$, so for a true coverage $p=q$ it lies within the band
+\begin{equation}
+  q\pm1.96\sqrt{q(1-q)/R}
+\end{equation}
+about $95\%$ of the time.
+
+\paragraph{Why a correct sampler covers at $q$ here.} The posterior mean is $\mu_N=\Sigma_N\bigl(\Sigma_0^{-1}\mu_0+\frac{N}{\sigma_n^2}A^\top\bar y_N\bigr)$ and $\bar y_N\sim\N\bigl(Ax_{\mathrm{true}},\frac{\sigma_n^2}{N}I_m\bigr)$ on the replicates. Using $\Sigma_N\frac{N}{\sigma_n^2}A^\top A=I-\Sigma_N\Sigma_0^{-1}$,
+\begin{equation}
+  \mathbb E[\mu_N]=x_{\mathrm{true}}+\Sigma_N\Sigma_0^{-1}(\mu_0-x_{\mathrm{true}}),\qquad
+  \operatorname{Cov}[\mu_N]=\Sigma_N\Bigl(\frac{N}{\sigma_n^2}A^\top A\Bigr)\Sigma_N .
+\end{equation}
+The mean is shifted from $x_{\mathrm{true}}$ by the prior: at most $0.001$ posterior sd at $N=5000$ and $0.0004$ at $N=40000$. The covariance equals $\Sigma_N$ up to $\Sigma_N\Sigma_0^{-1}\Sigma_N$, which agrees with $\Sigma_N$ to $6$ digits. So $\mu_{N,r}-x_{\mathrm{true}}$ is $\N(0,\Sigma_N)$ to that accuracy, and the analytic intervals cover at $q$ to $5$ decimals. A sampler that draws from the analytic posterior therefore covers at $q$ up to the Monte Carlo error of its quantiles and the binomial band above.
+
+\paragraph{A sharper check.} The binomial band is wide ($\pm0.04$ at $q=0.5$ with $R=200$). The analytic and the sampler intervals are computed on the same replicates, so a correct sampler has almost the same hits as the analytic interval on every replicate, and the number of replicates where the two hits differ is far smaller than the binomial noise of either coverage. Comparing the hits replicate by replicate is the sharper test.
+
+\begin{thebibliography}{9}
+\bibitem{HST2001} H.~Haario, E.~Saksman and J.~Tamminen, An adaptive Metropolis algorithm, \emph{Bernoulli} 7(2), 223--242, 2001.
+\bibitem{TM1999} L.~Tierney and A.~Mira, Some adaptive Monte Carlo methods for Bayesian inference, \emph{Statistics in Medicine} 18, 2507--2515, 1999.
+\bibitem{Mira2001} A.~Mira, On Metropolis--Hastings algorithms with delayed rejection, \emph{Metron} 59(3--4), 231--241, 2001.
+\bibitem{HLMS2006} H.~Haario, M.~Laine, A.~Mira and E.~Saksman, DRAM: efficient adaptive MCMC, \emph{Statistics and Computing} 16, 339--354, 2006.
+\bibitem{GRG1996} A.~Gelman, G.~O.~Roberts and W.~R.~Gilks, Efficient Metropolis jumping rules, in \emph{Bayesian Statistics 5}, 599--607, Oxford University Press, 1996.
+\bibitem{FHJ2008} J.~M.~Flegal, M.~Haran and G.~L.~Jones, Markov chain Monte Carlo: can we trust the third significant figure?, \emph{Statistical Science} 23(2), 250--260, 2008.
+\bibitem{BDA3} A.~Gelman, J.~B.~Carlin, H.~S.~Stern, D.~B.~Dunson, A.~Vehtari and D.~B.~Rubin, \emph{Bayesian Data Analysis}, 3rd ed., chapter 11, CRC Press, 2013.
+\end{thebibliography}
+
+\end{document}

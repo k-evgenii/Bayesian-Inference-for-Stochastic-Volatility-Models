@@ -6,7 +6,7 @@
 
 | Entry | Description |
 |---|---|
-| `one_asset_model/` | Tests for the `one_asset_model` package: the v2 linear-Gaussian dataset (`dataset/`, `test_linear_gaussian.py`), the stage-1 option layer (`dataset_v0/`), the `legacy/` code and the rebuilt `mcmc/` sampler. |
+| `one_asset_model/` | Tests for the `one_asset_model` package: the v2 linear-Gaussian dataset (`dataset/`, `test_linear_gaussian.py`), the stage-1 option layer (`dataset_v0/`), the `legacy/` code, the v2 samplers (`mcmc/`) and the stage-1 DRAM (`mcmc_v0/`). |
 
 ## Key functions and classes
 None at this level (no test modules here); see the child folders.
