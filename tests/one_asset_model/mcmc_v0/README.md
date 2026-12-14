@@ -1,6 +1,8 @@
-# tests/one_asset_model/mcmc
+# tests/one_asset_model/mcmc_v0
 
-Unit tests of `one_asset_model/mcmc/` (DRAM sampler), finer and heavier than the seconds-long smoke test `uv run python -m one_asset_model.mcmc.main`.
+Stage-1 code, kept for reference. The v2 sampler code is being rebuilt in the parent folder.
+
+Unit tests of `one_asset_model/mcmc/mcmc_v0/` (DRAM sampler), finer and heavier than the seconds-long smoke test `uv run python -m one_asset_model.mcmc.mcmc_v0.main`.
 
 ## Contents
 
@@ -41,13 +43,13 @@ Helper: `_log_alpha1(lp_x, lp_y) -> float`, first-stage log acceptance for a sym
 - The second-stage ratio is tested against a brute-force formula that assumes no proposal cancellations.
 
 ## How it fits
-- Imports `DRAMConfig` (`mcmc/config.py`), `run_dram`, `log_alpha_second`, `update_moments`, `initial_covariance`, `effective_sample_size` (`mcmc/dram.py`), `run_linear_debug` (`mcmc/main.py`) and `SimulationConfig` (`dataset/dataset_v0/config.py`).
+- Imports `DRAMConfig` (`mcmc/mcmc_v0/config.py`), `run_dram`, `log_alpha_second`, `update_moments`, `initial_covariance`, `effective_sample_size` (`mcmc/mcmc_v0/dram.py`), `run_linear_debug` (`mcmc/mcmc_v0/main.py`) and `SimulationConfig` (`dataset/dataset_v0/config.py`).
 - Nothing imports from here.
 
 ## Usage
 ```
-uv run pytest tests/one_asset_model/mcmc -q
+uv run pytest tests/one_asset_model/mcmc_v0 -q
 ```
 
 ## Maths
-See `notes.tex` here and `one_asset_model/mcmc/notes.tex`.
+See `notes.tex` here and `one_asset_model/mcmc/mcmc_v0/notes.tex`.

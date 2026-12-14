@@ -1,6 +1,6 @@
 # one_asset_model/dataset/dataset_v0
 
-> Stage-1 dataset code, kept for reference and for `mcmc/`. Moved here from `one_asset_model/dataset/` on branch `one-asset-model-v2`; the v2 rebuild lives in the parent folder.
+> Stage-1 dataset code, kept for reference and for `mcmc/mcmc_v0/`. Moved here from `one_asset_model/dataset/` on branch `one-asset-model-v2`; the v2 rebuild lives in the parent folder.
 
 Synthetic single-asset Heston data: draws parameters from a prior, simulates `(S_t, v_t)` paths, builds the option strike grid, prices daily option surfaces exactly (COS method, NumPy or CuPy), adds relative noise under a boolean mask, and provides the known-answer test sets (32 ground-truth corners and a linear-Gaussian debugging problem). The path part is the rebuild of `legacy/data_generation_underlying.py`; the option layer is new (no legacy source).
 
@@ -192,7 +192,7 @@ Shapes: `n` = paths, `A` = assets (1), `P` = 5 parameters (`v_0, kappa, theta, x
 - Data flow: `config` → `prior.sample_parameters` → `simulation.simulate_paths`; `strike_grid` from the same config; `ground_truth` reuses `prior_moments`/`log_mask`; `linear_debug` reuses the prior and `ground_truth.corner_phi`. `main.generate` and `main.generate_linear_debug` assemble the outputs.
 - Option flow: `main.generate` (variances, parameters) → `option_surfaces.price_surfaces` (uses `strike_grid` and `cos_method` or `cos_method_cupy`, which use `heston_cf`) → `option_noise` (streams 5 and 6 of `main._streams`) → `build_options.build` writes to disk.
 - Uses: `numpy` in the library; `cupy` only for the `"cupy"` backend (a dependency in `pyproject.toml`); `main.main` imports `../../legacy/data_generation_underlying.py` lazily for the equivalence check. The notebooks also need `pandas`, `scipy`, `matplotlib` and `IPython`.
-- Used by: the notebook `underlying_visualiser.ipynb` (imports `config`, `main`, `simulation`); `options_visualiser.ipynb` (imports `config`, `main`, `option_noise`, `option_surfaces`); `../../mcmc/` (`main.py` and `targets.py` import `config.SimulationConfig`, `linear_debug.phi_box` / `sample_reference_posterior`, `main.generate_linear_debug` and `prior.prior_moments`); `tests/one_asset_model/mcmc/test_dram.py` (imports `SimulationConfig`); `tests/one_asset_model/dataset_v0/test_options.py` (option layer). Intended consumers of the Heston and option data are the MCMC Heston target and flow matching (not built yet).
+- Used by: the notebook `underlying_visualiser.ipynb` (imports `config`, `main`, `simulation`); `options_visualiser.ipynb` (imports `config`, `main`, `option_noise`, `option_surfaces`); `../../mcmc/mcmc_v0/` (`main.py` and `targets.py` import `config.SimulationConfig`, `linear_debug.phi_box` / `sample_reference_posterior`, `main.generate_linear_debug` and `prior.prior_moments`); `tests/one_asset_model/mcmc_v0/test_dram.py` (imports `SimulationConfig`); `tests/one_asset_model/dataset_v0/test_options.py` (option layer). Intended consumers of the Heston and option data are the MCMC Heston target and flow matching (not built yet).
 - Checks: the smoke test `main.py`, plus the pytest suite for the option layer (the underlying part has no pytest suite).
 - Only `n_assets = 1` is supported.
 

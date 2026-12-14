@@ -1,4 +1,6 @@
-# one_asset_model/mcmc
+# one_asset_model/mcmc/mcmc_v0
+
+Stage-1 code, kept for reference. The v2 sampler code is being rebuilt in the parent folder.
 
 Delayed Rejection Adaptive Metropolis (DRAM) sampler, written for any log posterior over phi-space vectors, plus a known-answer run on the linear debug problem. The algorithm (`dram.py`) knows nothing about Heston; targets live in `targets.py` and the application in `main.py`. There is no Heston target yet (the pricer and observation model are not rebuilt).
 
@@ -61,20 +63,20 @@ Other defaults: `run_linear_debug(corner=0, n_ref=100_000)`; the smoke test uses
 - `targets.py` imports `phi_box`, `prior_moments` and `SimulationConfig` from `dataset/dataset_v0/`; `main.py` also uses `dataset.dataset_v0.main.generate_linear_debug` and `sample_reference_posterior`.
 - No other package module imports `mcmc/` yet; only the notebook and the tests do. A Heston target and the particle filter (PMMH, the planned baseline) are future additions.
 - The notebook `dram_linear_debug.ipynb` imports `run_linear_debug`, `DRAMConfig`, `SimulationConfig` and `phi_box`; it is the lean inference report (committed).
-- Tests: `../../tests/one_asset_model/mcmc/test_dram.py`.
+- Tests: `../../../tests/one_asset_model/mcmc_v0/test_dram.py`.
 
 ## Usage
 ```python
 from one_asset_model.dataset.dataset_v0.config import SimulationConfig
-from one_asset_model.mcmc.config import DRAMConfig
-from one_asset_model.mcmc.main import run_linear_debug
+from one_asset_model.mcmc.mcmc_v0.config import DRAMConfig
+from one_asset_model.mcmc.mcmc_v0.main import run_linear_debug
 
 out = run_linear_debug(SimulationConfig(seed=42), DRAMConfig(seed=0), corner=0)
 out["chain"][DRAMConfig().n_burn:]     # posterior samples in phi-space
 ```
 Any other target: `run_dram(cfg, log_post, phi_0, cov_0, rng)` with `log_post` returning -inf outside the support.
-Notebook (runs DRAM once per corner, 32 chains): open `dram_linear_debug.ipynb` in VS Code with the project `.venv` kernel (or `uv run jupyter lab`); re-execute with `uv run jupyter nbconvert --to notebook --execute --inplace one_asset_model/mcmc/dram_linear_debug.ipynb`.
-Smoke test (about 10 s): `uv run python -m one_asset_model.mcmc.main`. Tests: `uv run pytest tests/one_asset_model/mcmc -q`.
+Notebook (runs DRAM once per corner, 32 chains): open `dram_linear_debug.ipynb` in VS Code with the project `.venv` kernel (or `uv run jupyter lab`); re-execute with `uv run jupyter nbconvert --to notebook --execute --inplace one_asset_model/mcmc/mcmc_v0/dram_linear_debug.ipynb`.
+Smoke test (about 10 s): `uv run python -m one_asset_model.mcmc.mcmc_v0.main`. Tests: `uv run pytest tests/one_asset_model/mcmc_v0 -q`.
 
 ## Maths
 See [`notes.tex`](notes.tex).

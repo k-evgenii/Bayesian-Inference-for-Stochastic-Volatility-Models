@@ -42,7 +42,7 @@ from collections.abc import Callable
 
 import numpy as np
 
-from one_asset_model.mcmc.config import DRAMConfig
+from one_asset_model.mcmc.mcmc_v0.config import DRAMConfig
 
 
 def initial_covariance(cfg: DRAMConfig, sigma: np.ndarray) -> np.ndarray:

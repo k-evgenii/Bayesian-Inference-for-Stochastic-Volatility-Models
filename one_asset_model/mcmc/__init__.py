@@ -1,12 +1,1 @@
-"""MCMC samplers for the Heston parameter posterior.
-
-Pipeline: config -> target log posterior -> DRAM chain -> summaries.
-
-Modules:
-    config   - frozen `DRAMConfig` (chain length, burn-in, adaptation, delayed rejection).
-    dram     - the Delayed Rejection Adaptive Metropolis algorithm; target-agnostic.
-    targets  - log posteriors the sampler can be pointed at (linear debug problem for now).
-    main     - `run_linear_debug` application and a smoke test with a known-answer check.
-
-The package has no re-exports; import from the submodules directly.
-"""
+"""MCMC v2 (rebuild in progress). The stage-1 sampler code lives in the mcmc_v0 subpackage."""

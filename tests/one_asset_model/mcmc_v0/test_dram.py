@@ -23,15 +23,15 @@ import pytest
 from scipy.stats import multivariate_normal
 
 from one_asset_model.dataset.dataset_v0.config import SimulationConfig
-from one_asset_model.mcmc.config import DRAMConfig
-from one_asset_model.mcmc.dram import (
+from one_asset_model.mcmc.mcmc_v0.config import DRAMConfig
+from one_asset_model.mcmc.mcmc_v0.dram import (
     effective_sample_size,
     initial_covariance,
     log_alpha_second,
     run_dram,
     update_moments,
 )
-from one_asset_model.mcmc.main import run_linear_debug
+from one_asset_model.mcmc.mcmc_v0.main import run_linear_debug
 
 
 def _log_alpha1(lp_x: float, lp_y: float) -> float:

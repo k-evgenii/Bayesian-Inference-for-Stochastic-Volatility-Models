@@ -3,7 +3,7 @@
     linear debug dataset -> log posterior of one observation -> DRAM chain
                          -> comparison with the exact truncated-Gaussian posterior
 
-Run the smoke test with:  uv run python -m one_asset_model.mcmc.main
+Run the smoke test with:  uv run python -m one_asset_model.mcmc.mcmc_v0.main
 
 Pipeline position: top level of the mcmc package; consumes `config`, `dram`, `targets`
 and the dataset's `generate_linear_debug`.
@@ -24,17 +24,20 @@ from dataclasses import replace
 import numpy as np
 
 from one_asset_model.dataset.dataset_v0.config import SimulationConfig
-from one_asset_model.dataset.dataset_v0.linear_debug import phi_box, sample_reference_posterior
+from one_asset_model.dataset.dataset_v0.linear_debug import (
+    phi_box,
+    sample_reference_posterior,
+)
 from one_asset_model.dataset.dataset_v0.main import generate_linear_debug
 from one_asset_model.dataset.dataset_v0.prior import prior_moments
-from one_asset_model.mcmc.config import DRAMConfig
-from one_asset_model.mcmc.dram import (
+from one_asset_model.mcmc.mcmc_v0.config import DRAMConfig
+from one_asset_model.mcmc.mcmc_v0.dram import (
     acceptance_rates,
     effective_sample_size,
     initial_covariance,
     run_dram,
 )
-from one_asset_model.mcmc.targets import linear_debug_log_posterior
+from one_asset_model.mcmc.mcmc_v0.targets import linear_debug_log_posterior
 
 
 def _streams(cfg: DRAMConfig) -> list[np.random.Generator]:
