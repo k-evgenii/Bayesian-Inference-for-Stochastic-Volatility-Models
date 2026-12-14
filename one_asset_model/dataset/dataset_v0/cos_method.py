@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from one_asset_model.dataset.heston_cf import heston_cf, log_return_cumulants
+from one_asset_model.dataset.dataset_v0.heston_cf import heston_cf, log_return_cumulants
 
 
 def put_coefficients(a, b, n_terms):

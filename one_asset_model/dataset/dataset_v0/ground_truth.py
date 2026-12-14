@@ -24,8 +24,8 @@ from itertools import product
 
 import numpy as np
 
-from one_asset_model.dataset.config import SimulationConfig
-from one_asset_model.dataset.prior import log_mask, prior_moments
+from one_asset_model.dataset.dataset_v0.config import SimulationConfig
+from one_asset_model.dataset.dataset_v0.prior import log_mask, prior_moments
 
 
 def corner_phi(cfg: SimulationConfig) -> np.ndarray:

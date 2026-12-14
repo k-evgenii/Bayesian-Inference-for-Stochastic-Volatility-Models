@@ -189,17 +189,17 @@ Shapes: `n` = paths, `A` = assets (1), `P` = 5 parameters (`v_0, kappa, theta, x
 
 - Data flow: `config` → `prior.sample_parameters` → `simulation.simulate_paths`; `strike_grid` from the same config; `ground_truth` reuses `prior_moments`/`log_mask`; `linear_debug` reuses the prior and `ground_truth.corner_phi`. `main.generate` and `main.generate_linear_debug` assemble the outputs.
 - Option flow: `main.generate` (variances, parameters) → `option_surfaces.price_surfaces` (uses `strike_grid` and `cos_method` or `cos_method_cupy`, which use `heston_cf`) → `option_noise` (streams 5 and 6 of `main._streams`) → `build_options.build` writes to disk.
-- Uses: `numpy` in the library; `cupy` only for the `"cupy"` backend (a dependency in `pyproject.toml`); `main.main` imports `../legacy/data_generation_underlying.py` lazily for the equivalence check. The notebooks also need `pandas`, `scipy`, `matplotlib` and `IPython`.
-- Used by: the notebook `underlying_visualiser.ipynb` (imports `config`, `main`, `simulation`); `options_visualiser.ipynb` (imports `config`, `main`, `option_noise`, `option_surfaces`); `../mcmc/` (`main.py` and `targets.py` import `config.SimulationConfig`, `linear_debug.phi_box` / `sample_reference_posterior`, `main.generate_linear_debug` and `prior.prior_moments`); `tests/one_asset_model/mcmc/test_dram.py` (imports `SimulationConfig`); `tests/one_asset_model/dataset/test_options.py` (option layer). Intended consumers of the Heston and option data are the MCMC Heston target and flow matching (not built yet).
+- Uses: `numpy` in the library; `cupy` only for the `"cupy"` backend (a dependency in `pyproject.toml`); `main.main` imports `../../legacy/data_generation_underlying.py` lazily for the equivalence check. The notebooks also need `pandas`, `scipy`, `matplotlib` and `IPython`.
+- Used by: the notebook `underlying_visualiser.ipynb` (imports `config`, `main`, `simulation`); `options_visualiser.ipynb` (imports `config`, `main`, `option_noise`, `option_surfaces`); `../../mcmc/` (`main.py` and `targets.py` import `config.SimulationConfig`, `linear_debug.phi_box` / `sample_reference_posterior`, `main.generate_linear_debug` and `prior.prior_moments`); `tests/one_asset_model/mcmc/test_dram.py` (imports `SimulationConfig`); `tests/one_asset_model/dataset_v0/test_options.py` (option layer). Intended consumers of the Heston and option data are the MCMC Heston target and flow matching (not built yet).
 - Checks: the smoke test `main.py`, plus the pytest suite for the option layer (the underlying part has no pytest suite).
 - Only `n_assets = 1` is supported.
 
 ## Usage
 
 ```
-uv run python -m one_asset_model.dataset.main    # smoke test, exits 0 if all checks pass
+uv run python -m one_asset_model.dataset.dataset_v0.main    # smoke test, exits 0 if all checks pass
 uv run pytest tests/one_asset_model/dataset -q   # option-layer unit tests
-uv run python -m one_asset_model.dataset.build_options --n-paths 10000 --out data/options --backend cupy
+uv run python -m one_asset_model.dataset.dataset_v0.build_options --n-paths 10000 --out data/options --backend cupy
 ```
 `build_options` writes into `--out`:
 - `quotes_clean.npy`, `noise_mask.npy`, `quotes.npy`: each `(n, A, D, M, J)` (clean quotes, bool mask, observed quotes).
@@ -207,9 +207,9 @@ uv run python -m one_asset_model.dataset.build_options --n-paths 10000 --out dat
 - `config.json`: `cfg.to_dict()`, so the run can be rebuilt.
 
 ```python
-from one_asset_model.dataset.config import SimulationConfig
-from one_asset_model.dataset.main import generate, generate_linear_debug
-from one_asset_model.dataset.option_surfaces import price_surfaces
+from one_asset_model.dataset.dataset_v0.config import SimulationConfig
+from one_asset_model.dataset.dataset_v0.main import generate, generate_linear_debug
+from one_asset_model.dataset.dataset_v0.option_surfaces import price_surfaces
 
 cfg = SimulationConfig(seed=42, n_paths=1000)
 out = generate(cfg)               # paths, strikes, ground-truth parameters

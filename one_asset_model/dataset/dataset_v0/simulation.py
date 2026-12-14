@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from one_asset_model.dataset.config import SimulationConfig, TimeGridConfig
+from one_asset_model.dataset.dataset_v0.config import SimulationConfig, TimeGridConfig
 
 
 def time_grid(grid: TimeGridConfig) -> tuple[np.ndarray, float]:

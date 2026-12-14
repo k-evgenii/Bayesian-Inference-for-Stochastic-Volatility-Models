@@ -4,7 +4,7 @@
            -> ground-truth parameters (32 corners)
            -> linear-Gaussian debugging problem
 
-Run the smoke test with:  uv run python -m one_asset_model.dataset.main
+Run the smoke test with:  uv run python -m one_asset_model.dataset.dataset_v0.main
 
 Pipeline position: top level of the dataset package; it consumes `config`, `prior`,
 `simulation` and `strike_grid`, and its output dict is what downstream steps (option
@@ -33,21 +33,21 @@ from dataclasses import replace
 
 import numpy as np
 
-from one_asset_model.dataset.config import SimulationConfig, TimeGridConfig
-from one_asset_model.dataset.ground_truth import (
+from one_asset_model.dataset.dataset_v0.config import SimulationConfig, TimeGridConfig
+from one_asset_model.dataset.dataset_v0.ground_truth import (
     corner_parameters,
     ground_truth_parameters,
 )
-from one_asset_model.dataset.linear_debug import (
+from one_asset_model.dataset.dataset_v0.linear_debug import (
     design_matrix,
     gaussian_posterior,
     make_test_observations,
     make_training_pairs,
     phi_box,
 )
-from one_asset_model.dataset.prior import prior_moments, sample_parameters
-from one_asset_model.dataset.simulation import simulate_paths, time_grid
-from one_asset_model.dataset.strike_grid import strike_grid
+from one_asset_model.dataset.dataset_v0.prior import prior_moments, sample_parameters
+from one_asset_model.dataset.dataset_v0.simulation import simulate_paths, time_grid
+from one_asset_model.dataset.dataset_v0.strike_grid import strike_grid
 
 
 def _streams(cfg: SimulationConfig) -> list[np.random.Generator]:
@@ -254,8 +254,8 @@ def main() -> int:
     # (imports are local so the heavier option modules load only for this check)
     from tempfile import TemporaryDirectory
 
-    from one_asset_model.dataset.build_options import build
-    from one_asset_model.dataset.config import (
+    from one_asset_model.dataset.dataset_v0.build_options import build
+    from one_asset_model.dataset.dataset_v0.config import (
         COSConfig,
         ObservationConfig,
         OptionNoiseConfig,
@@ -274,6 +274,7 @@ def main() -> int:
             mk.any() and not mk.all() and np.array_equal(qn[~mk], qc[~mk]) and bool((qn[mk] != qc[mk]).any())   # zero quotes stay zero under relative noise
         )
         checks["options: reproducible"] = all(np.array_equal(np.asarray(o1[k]), np.asarray(o2[k])) for k in ("quotes_clean", "quotes"))
+        del o1, o2, qc, qn, mk      # release the memmaps (and views of them) so Windows can delete the temp folders
 
     # report: one line per check, then two diagnostics for eyeballing
     for name, ok in checks.items():

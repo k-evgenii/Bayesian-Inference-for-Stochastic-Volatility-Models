@@ -1,6 +1,6 @@
 # Task file: option-price dataset from the COS method (exact quotes, noise mask, notebook)
 
-> After approval, Step 0 copies this file verbatim to `one_asset_model/dataset/OPTIONS_TASK.md`.
+> After approval, Step 0 copies this file verbatim to `one_asset_model/dataset/dataset_v0/OPTIONS_TASK.md`.
 > It is written so that each step can be given to a small agent. Do the steps in order.
 
 ## Context
@@ -107,7 +107,7 @@ low variance (errors up to 0.7) and must **not** be used as a reference; tests u
 ## 3. Steps
 
 ### Step 0. Save this file
-Copy this file to `one_asset_model/dataset/OPTIONS_TASK.md`. Check: file exists.
+Copy this file to `one_asset_model/dataset/dataset_v0/OPTIONS_TASK.md`. Check: file exists.
 
 ### Step 1. Install CuPy (stop and report if it fails)
 `torch` reports CUDA 13.0 and the GPU is an RTX 5070 Ti with 12 GB. Run `uv add cupy-cuda13x`. Then run
@@ -115,7 +115,7 @@ Copy this file to `one_asset_model/dataset/OPTIONS_TASK.md`. Check: file exists.
 Expected: a version and `1.1242...`. If the install or the command fails, **stop and report the error text**; do not
 try other packages on your own. Steps 2-5 and 7 (NumPy parts) do not need CuPy and may proceed.
 
-### Step 2. `one_asset_model/dataset/config.py` (edit)
+### Step 2. `one_asset_model/dataset/dataset_v0/config.py` (edit)
 1. `MarketConfig`: add field `rate: float = 0.0  # risk-free rate r per year; dividend yield q = rate - drift`.
 2. Add three frozen dataclasses, each with a docstring and `__post_init__` validation (`ValueError`):
    - `COSConfig`: `n_terms: int = 2048` (cosine terms N), `range_multiplier: float = 48.0` (L),
@@ -130,9 +130,9 @@ try other packages on your own. Steps 2-5 and 7 (NumPy parts) do not need CuPy a
 5. `from_dict`: add `cos=COSConfig(**d["cos"])`, `observation=ObservationConfig(**d["observation"])`,
    `option_noise=OptionNoiseConfig(**d["option_noise"])`, and nothing else.
 6. Update the module docstring `Classes:` list.
-Check: `uv run python -m one_asset_model.dataset.main` prints only `[PASS]` (22 checks; it includes the JSON round trip).
+Check: `uv run python -m one_asset_model.dataset.dataset_v0.main` prints only `[PASS]` (22 checks; it includes the JSON round trip).
 
-### Step 3. `one_asset_model/dataset/heston_cf.py` (new, NumPy)
+### Step 3. `one_asset_model/dataset/dataset_v0/heston_cf.py` (new, NumPy)
 ```python
 import numpy as np
 
@@ -159,10 +159,10 @@ All arguments broadcast against each other; `w` may be complex. Check (run as a 
 `heston_cf(np.array(0.), .04, .5, 1.5, .04, .5, -.6, 0.03)` equals `1+0j`; with `w = np.array(-1j)` it equals
 `exp(0.03 * 0.5) = 1.015113064615719` to 1e-12.
 
-### Step 4. `one_asset_model/dataset/cos_method.py` (new, NumPy)
+### Step 4. `one_asset_model/dataset/dataset_v0/cos_method.py` (new, NumPy)
 ```python
 import numpy as np
-from one_asset_model.dataset.heston_cf import heston_cf, log_return_cumulants
+from one_asset_model.dataset.dataset_v0.heston_cf import heston_cf, log_return_cumulants
 
 def put_coefficients(a, b, n_terms):
     """a, b: (..., 1).  Returns w (..., N) and U (..., N)."""
@@ -194,7 +194,7 @@ Notes for the agent: do not replace the strike loop by one 5-axis array (it need
 Check: for `k = 0, 1, 7, 50`, `a = -0.8`, `b = 0.6`, compare `chi`, `psi` (recover them inside the test by recomputing
 the two formulas) with `scipy.integrate.quad` of `exp(y) cos(w (y - a))` and `cos(w (y - a))` over `[a, 0]`: 1e-10.
 
-### Step 5. `one_asset_model/dataset/option_surfaces.py` (new)
+### Step 5. `one_asset_model/dataset/dataset_v0/option_surfaces.py` (new)
 Functions:
 - `observation_days(cfg) -> np.ndarray`: `np.arange(every, horizon_days + 1, every)` with `every = cfg.observation.every_days`.
 - `strike_ratios(cfg) -> np.ndarray (M, J)`: `strike_grid(cfg) / cfg.market.S_0` (reuse `strike_grid.strike_grid`).
@@ -230,7 +230,7 @@ Checks (one-off script, NumPy backend):
   (at-the-money with r = q = 0 the call equals the put);
 - `SimulationConfig(n_paths=3)`, `generate`, `price_surfaces`: shape `(3, 1, 567, 6, 7)`, finite, all values >= 0.
 
-### Step 6. `one_asset_model/dataset/cos_method_cupy.py` (new, CuPy duplicate)
+### Step 6. `one_asset_model/dataset/dataset_v0/cos_method_cupy.py` (new, CuPy duplicate)
 Copy `heston_cf`, `log_return_cumulants`, `put_coefficients`, `cos_put_rows` from Steps 3-4 into this one file and
 change **only** this: `import cupy as cp`, every `np.` becomes `cp.`. Then wrap the entry point:
 `cos_put_rows(...)` first converts every array argument with `cp.asarray`, runs the same body, and returns
@@ -239,7 +239,7 @@ Module docstring: "line-for-line duplicate of heston_cf.py and cos_method.py; ke
 Check: for `SimulationConfig(n_paths=3)`: `price_surfaces(..., backend="cupy")` equals the NumPy result, max abs
 difference below 1e-12.
 
-### Step 7. `one_asset_model/dataset/option_noise.py` (new)
+### Step 7. `one_asset_model/dataset/dataset_v0/option_noise.py` (new)
 ```python
 def noise_mask(noise, shape, rng):          # noise: OptionNoiseConfig
     return rng.random(shape) < noise.noisy_fraction          # bool; fraction 1.0 -> all True
@@ -253,7 +253,7 @@ noise values of the other quotes. Check: `mask` False -> output equals `clean` e
 `clean`; with `noisy_fraction = 1`, `log(noisy / clean)` over 1e6 positive quotes has mean within `3 * sd / 1000`
 of 0 and standard deviation within 1% of `sd`.
 
-### Step 8. `one_asset_model/dataset/main.py` (edit) and `build_options.py` (new)
+### Step 8. `one_asset_model/dataset/dataset_v0/main.py` (edit) and `build_options.py` (new)
 1. `main._streams`: change `spawn(4)` to `spawn(6)`; update its docstring (stream 5 = noise mask, stream 6 = noise
    values). Every existing caller unpacks 4 names: change them to unpack 6 with `_` for the unused ones
    (`generate`: `prior_rng, path_rng, truth_rng, _, _, _`; `generate_linear_debug`: index `[3]` stays).
@@ -268,13 +268,13 @@ of 0 and standard deviation within 1% of `sd`.
    5. Save small arrays with `np.save`: `parameters, prices, variances, times, obs_days, obs_steps, obs_times,
       strike_ratios, is_call, truth_parameters, truth_corner_id`; save `config.json` (`json.dump(cfg.to_dict())`).
    6. Flush the memmaps; return a dict of the key names of section 1 -> arrays (memmaps for the three big ones).
-   Command line: `uv run python -m one_asset_model.dataset.build_options --n-paths 10000 --out data/options --backend cupy`
+   Command line: `uv run python -m one_asset_model.dataset.dataset_v0.build_options --n-paths 10000 --out data/options --backend cupy`
    (`/data/` is already in `.gitignore`). Print elapsed seconds for pricing and for noise.
 3. `main.main()`: add 4 smoke checks on a tiny config (`n_paths=4`, `ObservationConfig(every_days=63)`,
    `COSConfig(n_terms=256, range_multiplier=12.0)`, NumPy backend, temporary directory): shapes; quotes within
    `[0, 1]`; `quotes == quotes_clean` where the mask is False and differ where True; same seed -> identical files.
 
-### Step 9. Tests: `tests/one_asset_model/dataset/test_options.py` (new; add an empty-docstring `__init__`-free folder like the existing test folders, plus a one-line `README.md`)
+### Step 9. Tests: `tests/one_asset_model/dataset_v0/test_options.py` (new; add an empty-docstring `__init__`-free folder like the existing test folders, plus a one-line `README.md`)
 1. `test_cf_basic`: the two checks of Step 3.
 2. `test_cumulants_match_cf`: for 200 draws from the prior (`sample_parameters`) and `tau` in the six maturities,
    `c1 = Im(d/dw log phi)` and `c2 = -d2/dw2 log phi` at 0 by central differences (`h = 1e-3`, use
@@ -301,7 +301,7 @@ Check: `uv run pytest tests/one_asset_model/dataset -q` all green, runtime under
    the CuPy extrapolation exceeds 2 hours: stop and report.
 2. Otherwise run the command of Step 8 with `--n-paths 10000 --backend cupy` and report file sizes and elapsed time.
 
-### Step 11. `one_asset_model/dataset/options_visualiser.ipynb` (new)
+### Step 11. `one_asset_model/dataset/dataset_v0/options_visualiser.ipynb` (new)
 Same first cell (repository root on the path) and the same five paths as `underlying_visualiser.ipynb`
 (`SimulationConfig(n_paths=5)`, same seed), built in memory with the NumPy backend. Cells:
 1. the parameter table with the Feller ratio (copy from the underlying notebook);
@@ -314,11 +314,11 @@ Same first cell (repository root on the path) and the same five paths as `underl
 6. accuracy: for the five paths, `max |default - (N=8192, L=96)|` per path in a table next to the Feller ratio;
 7. PASS/FAIL lines: bounds, monotonicity in strike, mask/noise identities, CuPy equals NumPy (skipped if no CuPy);
 8. the timing table of Step 10 (pasted numbers, with the date).
-Check: `uv run jupyter nbconvert --to notebook --execute --inplace one_asset_model/dataset/options_visualiser.ipynb` succeeds.
+Check: `uv run jupyter nbconvert --to notebook --execute --inplace one_asset_model/dataset/dataset_v0/options_visualiser.ipynb` succeeds.
 
 ### Step 12. Documentation
 Do not write `README.md` or `notes.tex` by hand; the pre-commit agents do it when the user commits. Only fix by hand
-the wrong sentence in `one_asset_model/dataset/notes.tex` that justifies "horizon >= longest maturity" by
+the wrong sentence in `one_asset_model/dataset/dataset_v0/notes.tex` that justifies "horizon >= longest maturity" by
 "the payoff is a functional of the path" (delete it). Then give the user the list of changed files and a short
 commit message as a `git commit -F - <<'EOF'` heredoc. The user commits.
 
@@ -335,7 +335,7 @@ commit message as a `git commit -F - <<'EOF'` heredoc. The user commits.
 
 ## Verification (end to end)
 1. `uv run pytest tests/one_asset_model/dataset -q` green.
-2. `uv run python -m one_asset_model.dataset.main` prints only `[PASS]` (26 checks).
+2. `uv run python -m one_asset_model.dataset.dataset_v0.main` prints only `[PASS]` (26 checks).
 3. The notebook executes top to bottom.
 4. `data/options/` holds `quotes_clean.npy`, `quotes.npy`, `noise_mask.npy` of shape `(10000, 1, 567, 6, 7)` plus the
    small arrays and `config.json`; reloading `config.json` and rebuilding 4 paths reproduces the first 4 rows.

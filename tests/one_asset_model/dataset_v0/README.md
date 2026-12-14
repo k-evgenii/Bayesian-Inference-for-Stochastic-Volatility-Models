@@ -1,6 +1,6 @@
 # tests/one_asset_model/dataset
 
-Unit tests of the option layer of `one_asset_model/dataset/` (Heston characteristic function, COS pricer, option surfaces, quote noise). They are finer and heavier than the smoke test `uv run python -m one_asset_model.dataset.main`. The underlying part of the dataset (prior, paths, ground truth, linear debug) has no pytest suite; the smoke test covers it.
+Unit tests of the option layer of `one_asset_model/dataset/dataset_v0/` (Heston characteristic function, COS pricer, option surfaces, quote noise). They are finer and heavier than the smoke test `uv run python -m one_asset_model.dataset.dataset_v0.main`. The underlying part of the dataset (prior, paths, ground truth, linear debug) has no pytest suite; the smoke test covers it.
 
 ## Contents
 
@@ -44,7 +44,7 @@ Tests in `test_options.py` (helpers `_k` and `_lewis_call` are not tests):
 
 ## How it fits
 - Imports from `one_asset_model.dataset`: `config`, `cos_method`, `ground_truth`, `heston_cf`, `main.generate`, `option_noise`, `option_surfaces`, `prior`; `cos_method_cupy` through `price_surfaces(backend="cupy")`. Also needs `scipy`.
-- Mirrors `one_asset_model/dataset/`; nothing imports from here.
+- Mirrors `one_asset_model/dataset/dataset_v0/`; nothing imports from here.
 
 ## Usage
 ```

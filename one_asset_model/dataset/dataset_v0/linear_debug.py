@@ -29,9 +29,9 @@ from __future__ import annotations
 
 import numpy as np
 
-from one_asset_model.dataset.config import SimulationConfig
-from one_asset_model.dataset.ground_truth import corner_phi
-from one_asset_model.dataset.prior import log_mask, prior_moments, sample_parameters
+from one_asset_model.dataset.dataset_v0.config import SimulationConfig
+from one_asset_model.dataset.dataset_v0.ground_truth import corner_phi
+from one_asset_model.dataset.dataset_v0.prior import log_mask, prior_moments, sample_parameters
 
 
 def phi_box(cfg: SimulationConfig) -> tuple[np.ndarray, np.ndarray]:

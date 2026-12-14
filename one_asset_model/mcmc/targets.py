@@ -1,7 +1,7 @@
 """Log posteriors the sampler can be pointed at.
 
 Only the linear-Gaussian debugging problem exists for now (its exact posterior is known,
-see `dataset/linear_debug.py`). A Heston target will be added here once the option pricer
+see `dataset/dataset_v0/linear_debug.py`). A Heston target will be added here once the option pricer
 and observation model are rebuilt; it only has to provide the same kind of callable.
 
 A target is a callable `log_post(phi) -> float` on phi-space vectors of shape (P,),
@@ -20,9 +20,9 @@ from collections.abc import Callable
 
 import numpy as np
 
-from one_asset_model.dataset.config import SimulationConfig
-from one_asset_model.dataset.linear_debug import phi_box
-from one_asset_model.dataset.prior import prior_moments
+from one_asset_model.dataset.dataset_v0.config import SimulationConfig
+from one_asset_model.dataset.dataset_v0.linear_debug import phi_box
+from one_asset_model.dataset.dataset_v0.prior import prior_moments
 
 
 def log_prior_phi(cfg: SimulationConfig, phi: np.ndarray) -> float:

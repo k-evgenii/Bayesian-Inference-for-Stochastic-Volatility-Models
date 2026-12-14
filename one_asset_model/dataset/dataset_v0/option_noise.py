@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from one_asset_model.dataset.config import OptionNoiseConfig
+from one_asset_model.dataset.dataset_v0.config import OptionNoiseConfig
 
 
 def noise_mask(noise: OptionNoiseConfig, shape: tuple[int, ...], rng: np.random.Generator) -> np.ndarray:

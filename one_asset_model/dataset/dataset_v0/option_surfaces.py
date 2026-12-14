@@ -22,8 +22,8 @@ from __future__ import annotations
 
 import numpy as np
 
-from one_asset_model.dataset.config import SimulationConfig
-from one_asset_model.dataset.strike_grid import strike_grid
+from one_asset_model.dataset.dataset_v0.config import SimulationConfig
+from one_asset_model.dataset.dataset_v0.strike_grid import strike_grid
 
 
 def observation_days(cfg: SimulationConfig) -> np.ndarray:
@@ -98,9 +98,9 @@ def price_surfaces(
     if cfg.prior.names != ("v_0", "kappa", "theta", "xi", "rho"):
         raise ValueError("parameter columns must be v_0, kappa, theta, xi, rho.")
     if backend == "numpy":
-        from one_asset_model.dataset.cos_method import cos_put_rows as rows
+        from one_asset_model.dataset.dataset_v0.cos_method import cos_put_rows as rows
     elif backend == "cupy":
-        from one_asset_model.dataset.cos_method_cupy import cos_put_rows as rows
+        from one_asset_model.dataset.dataset_v0.cos_method_cupy import cos_put_rows as rows
     else:
         raise ValueError("backend must be 'numpy' or 'cupy'.")
 

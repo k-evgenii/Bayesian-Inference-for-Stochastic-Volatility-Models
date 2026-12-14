@@ -23,10 +23,10 @@ from dataclasses import replace
 
 import numpy as np
 
-from one_asset_model.dataset.config import SimulationConfig
-from one_asset_model.dataset.linear_debug import phi_box, sample_reference_posterior
-from one_asset_model.dataset.main import generate_linear_debug
-from one_asset_model.dataset.prior import prior_moments
+from one_asset_model.dataset.dataset_v0.config import SimulationConfig
+from one_asset_model.dataset.dataset_v0.linear_debug import phi_box, sample_reference_posterior
+from one_asset_model.dataset.dataset_v0.main import generate_linear_debug
+from one_asset_model.dataset.dataset_v0.prior import prior_moments
 from one_asset_model.mcmc.config import DRAMConfig
 from one_asset_model.mcmc.dram import (
     acceptance_rates,

@@ -20,8 +20,8 @@ from __future__ import annotations
 
 import numpy as np
 
-from one_asset_model.dataset.config import SimulationConfig
-from one_asset_model.dataset.prior import prior_moments
+from one_asset_model.dataset.dataset_v0.config import SimulationConfig
+from one_asset_model.dataset.dataset_v0.prior import prior_moments
 
 
 def strike_grid(cfg: SimulationConfig) -> np.ndarray:

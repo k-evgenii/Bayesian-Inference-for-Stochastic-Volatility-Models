@@ -10,7 +10,7 @@ Quotes are option prices per unit spot (dimensionless), puts for z < 0 and calls
     truth_parameters, truth_corner_id              small arrays, one .npy each
     config.json                                    cfg.to_dict(); the run can be rebuilt from it
 
-Run:  uv run python -m one_asset_model.dataset.build_options --n-paths 10000 --out data/options --backend cupy
+Run:  uv run python -m one_asset_model.dataset.dataset_v0.build_options --n-paths 10000 --out data/options --backend cupy
 
 Legacy source: none (new).
 
@@ -33,10 +33,10 @@ from pathlib import Path
 
 import numpy as np
 
-from one_asset_model.dataset.config import SimulationConfig
-from one_asset_model.dataset.main import _streams, generate
-from one_asset_model.dataset.option_noise import add_relative_noise, noise_mask
-from one_asset_model.dataset.option_surfaces import (
+from one_asset_model.dataset.dataset_v0.config import SimulationConfig
+from one_asset_model.dataset.dataset_v0.main import _streams, generate
+from one_asset_model.dataset.dataset_v0.option_noise import add_relative_noise, noise_mask
+from one_asset_model.dataset.dataset_v0.option_surfaces import (
     observation_days,
     price_surfaces,
     strike_ratios,

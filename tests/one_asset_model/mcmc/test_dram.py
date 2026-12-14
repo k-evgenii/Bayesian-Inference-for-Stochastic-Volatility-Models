@@ -22,7 +22,7 @@ import numpy as np
 import pytest
 from scipy.stats import multivariate_normal
 
-from one_asset_model.dataset.config import SimulationConfig
+from one_asset_model.dataset.dataset_v0.config import SimulationConfig
 from one_asset_model.mcmc.config import DRAMConfig
 from one_asset_model.mcmc.dram import (
     effective_sample_size,

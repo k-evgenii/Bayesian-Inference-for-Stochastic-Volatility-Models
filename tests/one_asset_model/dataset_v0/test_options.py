@@ -24,18 +24,18 @@ import numpy as np
 import pytest
 from scipy.integrate import quad
 
-from one_asset_model.dataset.config import (
+from one_asset_model.dataset.dataset_v0.config import (
     ObservationConfig,
     OptionNoiseConfig,
     SimulationConfig,
 )
-from one_asset_model.dataset.cos_method import cos_put_rows, put_coefficients
-from one_asset_model.dataset.ground_truth import corner_parameters
-from one_asset_model.dataset.heston_cf import heston_cf, log_return_cumulants
-from one_asset_model.dataset.main import generate
-from one_asset_model.dataset.option_noise import add_relative_noise, noise_mask
-from one_asset_model.dataset.option_surfaces import price_surfaces, strike_ratios
-from one_asset_model.dataset.prior import sample_parameters
+from one_asset_model.dataset.dataset_v0.cos_method import cos_put_rows, put_coefficients
+from one_asset_model.dataset.dataset_v0.ground_truth import corner_parameters
+from one_asset_model.dataset.dataset_v0.heston_cf import heston_cf, log_return_cumulants
+from one_asset_model.dataset.dataset_v0.main import generate
+from one_asset_model.dataset.dataset_v0.option_noise import add_relative_noise, noise_mask
+from one_asset_model.dataset.dataset_v0.option_surfaces import price_surfaces, strike_ratios
+from one_asset_model.dataset.dataset_v0.prior import sample_parameters
 
 
 def _k(z):

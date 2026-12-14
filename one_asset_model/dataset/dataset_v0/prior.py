@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from one_asset_model.dataset.config import PriorConfig
+from one_asset_model.dataset.dataset_v0.config import PriorConfig
 
 
 def log_mask(prior: PriorConfig) -> np.ndarray:
