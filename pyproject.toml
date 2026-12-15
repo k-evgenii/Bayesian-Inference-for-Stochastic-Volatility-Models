@@ -21,6 +21,15 @@ dev = [
     "ruff>=0.17.1",
 ]
 
+# torch from the CUDA 13.2 wheels (the same CUDA 13 as cupy); all training runs on the GPU
+[tool.uv.sources]
+torch = { index = "pytorch-cu132" }
+
+[[tool.uv.index]]
+name = "pytorch-cu132"
+url = "https://download.pytorch.org/whl/cu132"
+explicit = true
+
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
