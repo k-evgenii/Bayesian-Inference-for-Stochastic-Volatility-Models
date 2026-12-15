@@ -1,0 +1,97 @@
+\documentclass[11pt]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage[hidelinks]{hyperref}
+
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\N}{\mathcal{N}}
+
+\begin{document}
+
+\title{CLFM and OTFM on the Linear-Gaussian Dataset}
+\date{}
+\maketitle
+
+\section{The inference problem and the training pairs}
+
+The data are those of the linear-Gaussian dataset: $x\sim\N(\mu_0,\Sigma_0)$ with $x\in\R^5$ and $\Sigma_0$ diagonal, and $N$ rows
+\begin{equation}
+  y^{(k)}=Ax+\eta^{(k)},\qquad \eta^{(k)}\sim\N(0,\sigma_n^2 I_m),\quad k=1,\dots,N,
+\end{equation}
+with $A\in\R^{m\times5}$, $m=20$, $\sigma_n=0.1$. The sample mean $\bar y_N$ is sufficient (dataset notes), and
+\begin{equation}
+  \bar y_N\mid x\;\sim\;\N\Bigl(Ax,\ \frac{\sigma_n^2}{N}I_m\Bigr),
+\end{equation}
+so $p(x\mid y^{(1:N)})=p(x\mid\bar y_N)$. A flow-matching posterior is a network that maps an observation to the posterior, so it must be trained on many \emph{different} parameters. All rows of our dataset share one $x_{\mathrm{true}}$ and cannot be used. Instead we simulate $J$ pairs, as in the legacy linear debug:
+\begin{equation}
+  \theta_j\sim\tilde p,\qquad s_j=A\theta_j+\frac{\sigma_n}{\sqrt N}\,\varepsilon_j,\quad \varepsilon_j\sim\N(0,I_m),\qquad j=1,\dots,J .
+\end{equation}
+$s_j$ has exactly the law of $\bar y_N$ given $\theta_j$, so a network that learns $p(\theta\mid s)$ from these pairs gives the posterior of a dataset of $N$ rows when it is evaluated at $s=\bar y_N$. One pair set and one network per $N$ and per method; $J=40000$.
+
+\paragraph{The 80/20 split.} The $J$ pairs are permuted once. $20\%$ are the test split, never trained on. The remaining $80\%$ are split $90/10$ into the fit split (the gradient steps) and the validation split (the loss that picks the epoch). The observed dataset is not in any split; it is the observation the trained network is asked about.
+
+\section{The proposal}
+
+The posterior standard deviations are $1/900$ to $1/2900$ of the prior's at $N=5000$, and $1/2600$ to $1/8300$ at $N=40000$. With $\theta\sim\N(\mu_0,\Sigma_0)$ (proposal \texttt{"prior"}) the network has to place the posterior to about $10^{-3}$ of the range of its inputs.
+
+The main runs use a truncated prior (Deistler et al.~\cite{DGM2022}). Let $B=\prod_i[\ell_i,u_i]$ be a box and $\tilde p(\theta)\propto p(\theta)\mathbf 1_B(\theta)$. By Bayes' theorem
+\begin{equation}
+  \tilde p(\theta\mid s)=\frac{p(\theta)\mathbf 1_B(\theta)\,p(s\mid\theta)}{\int_B p(\theta')p(s\mid\theta')\,d\theta'}
+  \;\propto\;p(\theta\mid s)\,\mathbf 1_B(\theta),
+\end{equation}
+the true posterior restricted to $B$. If $B$ holds all of the mass of $p(\theta\mid\bar y_N)$, the two posteriors are equal at our observation. The box is
+\begin{equation}
+  B=x_{\mathrm{LSQ}}\pm k\,\mathrm{sd}_{\mathrm{LSQ}},\qquad x_{\mathrm{LSQ}}=(A^\top A)^{-1}A^\top\bar y_N,\quad \mathrm{sd}_{\mathrm{LSQ}}=\sqrt{\operatorname{diag}\bigl(\tfrac{\sigma_n^2}{N}(A^\top A)^{-1}\bigr)},\quad k=20,
+\end{equation}
+the start point and start covariance of the MCMC chains. It is about $40$ posterior sd wide in every coordinate. Since $\Sigma_0$ is diagonal, $\tilde p$ is a product of one-dimensional truncated normals and is sampled coordinate by coordinate.
+
+\emph{Deviation from the paper.} TSNPE takes the region from the posterior of a first-round network (its highest-probability region). Here the region comes from the least-squares estimate, which is available in closed form.
+
+\section{Flow matching}
+
+A network $v_\phi(x,t,s)$ defines the flow $\frac{d}{dt}x(t)=v_\phi(x(t),t,s)$ on $t\in[0,1]$. Training should make the flow carry $x(0)\sim\N(0,I_5)$ to $x(1)\sim p(\theta\mid s)$ for every $s$. Lipman et al.~\cite{LCBNL2023}, eqs.~22--23, use for one noise $z$ and one target $x_1$ the path and velocity
+\begin{equation}
+  x_t=\bigl(1-(1-\sigma_{\min})t\bigr)z+t\,x_1,\qquad u_t=\frac{d x_t}{dt}=x_1-(1-\sigma_{\min})z,
+\end{equation}
+and the loss
+\begin{equation}
+  \mathcal L(\phi)=\mathbb E_{t\sim U[0,1]}\ \mathbb E_{(z,x_1,s)\sim\pi}\ \bigl\|v_\phi(x_t,t,s)-u_t\bigr\|^2 .
+\end{equation}
+We take $\sigma_{\min}=0$: the straight line from $z$ to $x_1$. Its minimiser is $v^*(x,t,s)=\mathbb E_\pi[u_t\mid x_t=x,\,s]$, and the flow of $v^*$ carries the law of $z$ given $s$ to the law of $x_1$ given $s$ under the coupling $\pi$ (\cite{LCBNL2023}, Theorems~1 and~2; \cite{TFMHZRWB2024}, section~3). For the posterior we need, under $\pi$,
+\begin{equation}
+  z\mid s\sim\N(0,I_5)\quad\text{and}\quad x_1\mid s\sim p(\theta\mid s). \label{eq:need}
+\end{equation}
+The second holds for any $\pi$ whose $(x_1,s)$-marginal is the law of the training pairs. The two methods differ only in the coupling $\pi$, i.e.\ in which noise is paired with which pair. In practice $\theta$ and $s$ are standardised with the mean and sd of the fit split, and the network is an MLP on $[x_t,t,s]$.
+
+\paragraph{CLFM (random pairing).} $z\sim\N(0,I_5)$ independent of $(x_1,s)$. Then $z\mid s\sim\N(0,I_5)$ and \eqref{eq:need} holds. This is the legacy \texttt{otfm\_loss}, and the I-CFM of Tong et al.~\cite{TFMHZRWB2024} with $\sigma=0$.
+
+\paragraph{OTFM (minibatch OT pairing).} Tong et al.~\cite{TFMHZRWB2024}, Algorithm~3: in each batch of $B$ pairs $(x_{1,j},s_j)$ draw $B$ noises $z_k$ and pair them by the exact optimal transport plan of the batch. Between two batches of equal size with uniform weights the optimal plan is a permutation $\sigma$, found by the Hungarian algorithm. Noise $z_k$ keeps the observation $s_k$ of its own row, and is sent to the parameter $x_{1,\sigma(k)}$. The cost is the conditional one of Chemseddine et al.~\cite{CHSW2024} (section 7, Remark 12, and the authors' code):
+\begin{equation}
+  c(k,j)=\|z_k-x_{1,j}\|^2+\|\beta s_k-\beta s_j\|^2,\qquad \beta=20 \text{ (the code's default)}.
+\end{equation}
+Following the authors' code, $s$ is multiplied by $\beta$ before taking the distance, so the weight on $\|s_k-s_j\|^2$ is $\beta^2=400$.
+
+\emph{Why the $s$ term.} With $\beta=0$ the plan pairs every noise with the nearest parameter, regardless of the observations. For large batches it approaches the OT map $T$ from $\N(0,I_5)$ to the proposal $\tilde p$. Then $x_1=T(z)$ is fixed by $x_t$ along the path, $s$ adds no information about $u_t$, and $v^*(x,t,s)=v^*(x,t)$: the flow carries $\N(0,I_5)$ to the proposal, for every $s$. The first half of \eqref{eq:need} fails. As $\beta\to\infty$ the plan may only swap rows with equal $s$, so $z\mid s\sim\N(0,I_5)$ again.
+
+\emph{What happens here.} The $s_j$ are continuous and the batch is $256$ rows in $\R^{20}$. At $\beta=20$ the $s$ term between any two different rows is far larger than any saving in $\|z-x_1\|^2$, and the plan is the identity in every batch we measured (notebook, section 8). OTFM is then CLFM draw for draw. Swaps start only around $\beta\approx1$, where the plan already moves noise between clearly different observations. OTFM with $\beta=0$ is trained as a control: its posterior is the whole proposal box.
+
+\paragraph{Training and sampling.} Adam with learning rate $10^{-3}$ and weight decay $10^{-6}$, linear warm-up over 200 steps and then cosine decay to $5\%$, gradient clipping at norm 5, an exponential moving average of the weights (decay $0.999$), 300 epochs of batch 256. The EMA weights of the epoch with the lowest validation loss are kept. These are the legacy \texttt{otfm\_train.py} and the Pipeline B settings, except for the number of epochs: Pipeline B trains 100, but there the last epoch was always the best and the posterior standard deviations came out $5$ to $10\%$ too small; at 300 they are within $2\%$. Sampling solves the flow from $x(0)\sim\N(0,I_5)$ with 50 steps of the classical Runge--Kutta method, and maps the result back from standardised coordinates. The draws are independent.
+
+\section{Coverage}
+
+For a level $q$ the central interval of coordinate $i$ is $[Q_i(\tfrac{1-q}2),Q_i(\tfrac{1+q}2)]$ of the flow's draws; $q\in\{0.5,0.8,0.9,0.95\}$.
+
+\paragraph{On the test split.} For a test pair, $(\theta_j,s_j)\sim\tilde p(\theta)\,p(s\mid\theta)$, so $\theta_j\mid s_j\sim\tilde p(\theta\mid s_j)$. If the flow's intervals are the central $q$-intervals of $\tilde p(\theta\mid s_j)$, then $P(\theta_{j,i}\in I_{q,i}(s_j))=q$ exactly, for every coordinate (the argument of simulation-based calibration, Talts et al.~\cite{TBSVG2018}). We use the first $500$ test pairs and $1000$ draws each. The count of hits is binomial, $\pm1.96\sqrt{q(1-q)/500}$. This checks the network over the whole box, not only at our observation. It cannot detect a network that ignores $s$: returning the proposal $\tilde p$ for every $s$ also covers exactly at $q$ on these pairs. The OTFM run with $\beta=0$ does nearly that and passes this test, so the width of the posterior and the coverage over repeated data are checked as well.
+
+\paragraph{Over repeated data.} The same experiment as for MCMC (MCMC notes, ``Coverage over repeated data''): $R=200$ replicates with the same $A$, $x_{\mathrm{true}}$, prior and $\sigma_n$, new noise rows with seed $1000+r$, at $N=5000$ and $40000$. The networks are not retrained; each replicate needs only $2000$ new draws at its $\bar y_{N,r}$. The analytic intervals cover at $q$ up to the binomial band $\pm1.96\sqrt{q(1-q)/R}$, and a correct flow agrees with the analytic hits on almost every replicate. This also needs every replicate posterior to lie inside the box of the observed dataset; its centre $x_{\mathrm{LSQ}}$ is within a few posterior sd of $x_{\mathrm{true}}$, and so are the replicate posterior means, far inside $\pm20$ sd.
+
+\begin{thebibliography}{9}
+\bibitem{LCBNL2023} Y.~Lipman, R.~T.~Q.~Chen, H.~Ben-Hamu, M.~Nickel and M.~Le, Flow matching for generative modeling, \emph{ICLR}, 2023.
+\bibitem{TFMHZRWB2024} A.~Tong, K.~Fatras, N.~Malkin, G.~Huguet, Y.~Zhang, J.~Rector-Brooks, G.~Wolf and Y.~Bengio, Improving and generalizing flow-based generative models with minibatch optimal transport, \emph{Transactions on Machine Learning Research}, 2024.
+\bibitem{CHSW2024} J.~Chemseddine, P.~Hagemann, G.~Steidl and C.~Wald, Conditional Wasserstein distances with applications in Bayesian OT flow matching, arXiv:2403.18705, 2024.
+\bibitem{DGM2022} M.~Deistler, P.~J.~Gon\c{c}alves and J.~H.~Macke, Truncated proposals for scalable and hassle-free simulation-based inference, \emph{NeurIPS}, 2022.
+\bibitem{TBSVG2018} S.~Talts, M.~Betancourt, D.~Simpson, A.~Vehtari and A.~Gelman, Validating Bayesian inference algorithms with simulation-based calibration, arXiv:1804.06788, 2018.
+\end{thebibliography}
+
+\end{document}
